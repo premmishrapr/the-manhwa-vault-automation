@@ -83,13 +83,14 @@ jobs:
       - name: Run The Manhwa Vault Shorts Pipeline
         env:
           WORKERS: "2"
+          RENDER_FPS: "60"
           MAX_SHORTS_PER_DAY: "2"
           EXPECTED_CHANNEL_NAME: "The Manhwa Vault"
           SR_NO: ${{ github.event.inputs.sr_no || '' }}
           PRIVACY_STATUS: ${{ github.event.inputs.privacy_status || 'public' }}
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           SHORTS_SHEET_TAB: ${{ vars.SHORTS_SHEET_TAB || 'Shorts Topics' }}
-          GEMINI_MODELS: ${{ vars.GEMINI_MODELS || '' }}
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS || 'gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.1-pro-preview,gemini-4-hydrogen,gemini-4-neon,gemini-4-carbon' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SHORTS_SHEET_ID: ${{ secrets.SHORTS_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
