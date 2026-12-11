@@ -16,7 +16,6 @@ const ANILIST_API_URL = "https://graphql.anilist.co";
 const JIKAN_API_URL = "https://api.jikan.moe/v4";
 const USER_AGENT = "The-Manhwa-Vault/1.0 (https://github.com/premmishrapr/the-manhwa-vault-automation)";
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
-const SLASH_CHAR = String.fromCharCode(47);
 
 const SERIES_FANDOM_WIKIS = [
   { match: /solo\s*leveling/i, api: "https://solo-leveling.fandom.com/api.php" },
@@ -251,7 +250,7 @@ async function fetchSeriesCoverFromAniList(seriesName) {
   }
 
   const cleanSearch = String(seriesName || "")
-    .split(SLASH_CHAR).join(" ")
+    .split("/").join(" ")
     .split("—")[0]
     .split(":")[0]
     .trim();
