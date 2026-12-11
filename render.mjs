@@ -238,7 +238,7 @@ async function runRender(opts) {
     fs.writeFileSync(opts.outThumb, coverBuf);
     console.log(`[render.mjs] Rendered thumbnail -> ${opts.outThumb} (${coverBuf.length} bytes)`);
 
-    const fps = Number(linesData.fps || 24);
+    const fps = Number(process.env.RENDER_FPS || linesData.fps || 60);
     const totalDuration = Number(linesData.total_duration || 48.0);
     const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
 
@@ -263,9 +263,9 @@ async function runRender(opts) {
       "-r",
       String(fps),
       "-crf",
-      "20",
+      "18",
       "-preset",
-      "veryfast",
+      "medium",
       "-c:a",
       "copy",
       "-shortest",
@@ -291,7 +291,7 @@ async function runRender(opts) {
         const timeSec = frameIdx / fps;
         const page = pool.pages[w];
         batchPromises.push(
-          page.evaluate((t) => window.renderFrameToJpeg(t, 0.90), timeSec)
+          page.evaluate((t) => window.renderFrameToJpeg(t, 0.92), timeSec)
         );
       }
 
@@ -308,7 +308,7 @@ async function runRender(opts) {
       }
 
       const completed = Math.min(totalFrames, baseFrame + opts.workers);
-      if (completed % 120 === 0 || completed === totalFrames) {
+      if (completed % 240 === 0 || completed === totalFrames) {
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
         console.log(`[render.mjs] Rendered ${completed}/${totalFrames} frames (${elapsed}s)`);
       }
