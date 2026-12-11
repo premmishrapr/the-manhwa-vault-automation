@@ -11,6 +11,7 @@ from pathlib import Path
 DEFAULT_VOICE = os.environ.get("TTS_VOICE", "en-US-AndrewNeural")
 DEFAULT_RATE = os.environ.get("TTS_RATE", "+6%")
 DEFAULT_PITCH = os.environ.get("TTS_PITCH", "-4Hz")
+DEFAULT_FPS = max(24, min(60, int(os.environ.get("RENDER_FPS", "60") or "60")))
 
 BACKUP_EDGE_VOICES = [
     "en-US-GuyNeural",
@@ -144,7 +145,7 @@ async def synthesize_line_resilient(text, temp_dir, idx, voice, rate, pitch, tar
 
     # Tier 1: edge-tts with retries and backup voices
     last_err = None
-    for v_idx, v_name in enumerate(voices_to_try[:2]):
+    for v_name in voices_to_try[:2]:
         for attempt in range(1, 3):
             try:
                 words = await asyncio.wait_for(
@@ -385,9 +386,9 @@ def master_broadcast_audio(
     # Deep double-thump heartbeat ("lub-dub") for the 0.36s dead-silence twist moment
     heartbeat_wav = temp_dir / "sfx_heartbeat.wav"
     hb_expr = (
-    "0.65*sin(2*PI*58*(t-0.02))*exp(-24*(t-0.02))*((t-0.02+abs(t-0.02))/(2*abs(t-0.02)+0.0001))"
-    "+0.92*sin(2*PI*46*(t-0.17))*exp(-19*(t-0.17))*((t-0.17+abs(t-0.17))/(2*abs(t-0.17)+0.0001))"
-)
+        "0.65*sin(2*PI*58*(t-0.02))*exp(-24*(t-0.02))*((t-0.02+abs(t-0.02))/(2*abs(t-0.02)+0.0001))"
+        "+0.92*sin(2*PI*46*(t-0.17))*exp(-19*(t-0.17))*((t-0.17+abs(t-0.17))/(2*abs(t-0.17)+0.0001))"
+    )
     run_cmd(
         [
             "ffmpeg",
@@ -788,7 +789,7 @@ async def build_voiceover_and_mix(
             "rate": rate,
             "pitch": pitch,
             "synthetic": bool(synthetic),
-            "fps": 24,
+            "fps": DEFAULT_FPS,
             "total_duration": round(final_audio_dur, 4),
             "lines": timeline_lines,
         }
@@ -799,7 +800,7 @@ async def build_voiceover_and_mix(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Earth-616-Explained Voiceover & Broadcast Mastering")
+    parser = argparse.ArgumentParser(description="The Manhwa Vault Voiceover & Broadcast Mastering")
     parser.add_argument("--script", default="data/script.json", help="Input script.json path")
     parser.add_argument("--out-audio", default="audio/mix.m4a", help="Output mastered audio path")
     parser.add_argument("--out-lines", default="data/lines.json", help="Output word-timed lines.json path")
