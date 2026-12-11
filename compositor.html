@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <title>Earth-616-Explained Compositor</title>
+  <title>The Manhwa Vault Compositor</title>
   <style>
     * {
       box-sizing: border-box;
@@ -43,7 +43,7 @@
           primary: "#10B981",
           secondary: "#34D399",
           gold: "#FACC15",
-          badge: "#DC2626",
+          badge: "#047857",
           ink: "#05070A",
           paper: "#FEF08A"
         },
@@ -68,32 +68,32 @@
           paper: "#ECFCCB"
         },
         cosmic_infinity: {
-          bgDark: "#050414",
-          bgMid: "#1B0B3B",
-          primary: "#A855F7",
+          bgDark: "#030712",
+          bgMid: "#0B192F",
+          primary: "#00D4FF",
           secondary: "#38BDF8",
           gold: "#FACC15",
-          badge: "#7E22CE",
-          ink: "#04050E",
-          paper: "#FEF08A"
+          badge: "#0284C7",
+          ink: "#03060E",
+          paper: "#E0F2FE"
         },
         symbiote_abyss: {
-          bgDark: "#030305",
-          bgMid: "#14141C",
-          primary: "#DC2626",
-          secondary: "#E5E7EB",
+          bgDark: "#04030A",
+          bgMid: "#140B29",
+          primary: "#8B5CF6",
+          secondary: "#38BDF8",
           gold: "#FACC15",
-          badge: "#991B1B",
-          ink: "#020203",
-          paper: "#F8FAFC"
+          badge: "#6D28D9",
+          ink: "#020205",
+          paper: "#F3E8FF"
         },
         classic_marvel: {
           bgDark: "#040814",
           bgMid: "#0F1D3A",
-          primary: "#DC2626",
+          primary: "#00D4FF",
           secondary: "#3B82F6",
           gold: "#FACC15",
-          badge: "#DC2626",
+          badge: "#1D4ED8",
           ink: "#04060B",
           paper: "#FEF08A"
         }
@@ -109,7 +109,7 @@
         shots: [],
         totalDuration: 38.5,
         fps: 24,
-        palette: ARC_PALETTES.classic_marvel,
+        palette: ARC_PALETTES.cosmic_infinity,
         coverImg: null,
         characterImages: {},
         characterMeta: {},
@@ -352,11 +352,9 @@
         const panelW = WIDTH - 112;
         const panelH = 928;
 
-        // First 1.5s Redacted/Blur Reveal Window
         const isRedacted = timeSec < 1.5;
         const isRevealPop = timeSec >= 1.5 && timeSec < 1.72;
 
-        // Impact shake: Re-Hook, Opening, or 1.5s Un-Blur Reveal
         let shakeX = 0;
         let shakeY = 0;
         const shakeDur = isRehook ? 0.28 : 0.17;
@@ -416,7 +414,6 @@
 
         const isClash = shot.preset === "characterClash" && secondaryImg && shot.secondary_character_key !== shot.character_key;
 
-        // Apply dramatic mystery blur during first 1.5s
         if (isRedacted) {
           ctx.filter = "blur(16px) contrast(1.25) brightness(0.82)";
         }
@@ -526,9 +523,8 @@
           }
         }
 
-        // Bold Redacted Stamp during first 1.5s
         if (isRedacted) {
-          const stampText = String((state.script && state.script.redacted_stamp) || "TOO DARK FOR MCU").toUpperCase().slice(0, 24);
+          const stampText = String((state.script && state.script.redacted_stamp) || "TOO DARK FOR ANIME").toUpperCase().slice(0, 24);
           const stampScale = timeSec < 0.22 ? 0.5 + 0.5 * easeOutBack(timeSec / 0.22) : 1.0 + 0.03 * Math.sin(timeSec * 14);
           ctx.save();
           ctx.translate(px + panelW * 0.5, py + panelH * 0.5);
@@ -559,7 +555,7 @@
         const primaryName = (primaryMeta.display_name || shot.character_key || "").toUpperCase();
         const tagLabel = isClash && secondaryMeta
           ? `${primaryName}  VS  ${(secondaryMeta.display_name || shot.secondary_character_key).toUpperCase()}`
-          : `${primaryName} • EARTH-616`;
+          : `${primaryName} • MANHWA VAULT`;
 
         ctx.save();
         ctx.font = `900 24px ${FONT_SANS}`;
@@ -577,7 +573,6 @@
         ctx.fillText(tagLabel, tagX + 18, tagY + 21);
         ctx.restore();
 
-        // Live Threat Level Meter in top-right of panel
         drawThreatLevelMeter(px, py, panelW, globalProg, timeSec);
 
         ctx.lineWidth = 8;
@@ -607,7 +602,6 @@
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           ctx.restore();
         } else if (timeSec >= 1.5 && timeSec < 1.76) {
-          // Un-blur reveal flash at 1.5s
           const decay = Math.pow(1 - (timeSec - 1.5) / 0.26, 2);
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
@@ -624,14 +618,14 @@
         }
       }
 
-      function drawMarvelHeaderHUD(shot, timeSec, totalDuration) {
+      function drawVaultHeaderHUD(shot, timeSec, totalDuration) {
         const pal = state.palette;
         const script = state.script || {};
-        const seriesTitle = String(script.series_name || "EARTH-616").toUpperCase();
+        const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
         const partNum = script.part_number || 1;
         const totalParts = script.total_parts || 1;
         const partBadge = `PART ${partNum} OF ${totalParts}`;
-        const issueTag = String(shot.issue_tag || `${seriesTitle} • ${script.year || "616"}`).toUpperCase();
+        const issueTag = String(shot.issue_tag || `${seriesTitle} • ${script.year || "VAULT"}`).toUpperCase();
         const headline = String(shot.headline || seriesTitle).toUpperCase().slice(0, 42);
 
         const cbX = 48;
@@ -656,12 +650,12 @@
         ctx.lineTo(cbX + cbW, cbY + 44);
         ctx.stroke();
 
-        drawComicStrokeText("EARTH-616", cbX + cbW / 2, cbY + 23, `900 24px ${FONT_COMIC}`, "#FFFFFF", "#000000", 5, "center");
+        drawComicStrokeText("MANHWA", cbX + cbW / 2, cbY + 23, `900 24px ${FONT_COMIC}`, "#FFFFFF", "#000000", 5, "center");
         drawComicStrokeText(`#${String(partNum).padStart(2, "0")}`, cbX + cbW / 2, cbY + 96, `900 54px ${FONT_COMIC}`, pal.gold, "#000000", 7, "center");
         ctx.fillStyle = "#E2E8F0";
         ctx.font = `900 17px ${FONT_SANS}`;
         ctx.textAlign = "center";
-        ctx.fillText("EXPLAINED", cbX + cbW / 2, cbY + 140);
+        ctx.fillText("VAULT", cbX + cbW / 2, cbY + 140);
         ctx.restore();
 
         const hdrX = cbX + cbW + 18;
@@ -902,7 +896,7 @@
       function drawBottomBrandStrip() {
         const pal = state.palette;
         ctx.save();
-        const stripW = 540;
+        const stripW = 580;
         const stripH = 42;
         const sx = (WIDTH - stripW) / 2;
         const sy = 1626;
@@ -917,7 +911,7 @@
         ctx.font = `900 20px ${FONT_SANS}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("EARTH-616-EXPLAINED // ISSUE ARCHIVE", WIDTH / 2, sy + 22);
+        ctx.fillText("THE MANHWA VAULT // @MANHWAVAULTDAILY", WIDTH / 2, sy + 22);
         ctx.restore();
       }
 
@@ -952,8 +946,8 @@
         state.totalDuration = Number(config.lines.total_duration || 38.5);
         state.fps = Number(config.lines.fps || 24);
 
-        const themeName = config.script.arc_theme || "classic_marvel";
-        state.palette = ARC_PALETTES[themeName] || ARC_PALETTES.classic_marvel;
+        const themeName = config.script.arc_theme || "cosmic_infinity";
+        state.palette = ARC_PALETTES[themeName] || ARC_PALETTES.cosmic_infinity;
         state.halftonePattern = createHalftonePattern(state.palette.primary);
 
         state.characterMeta = {};
@@ -999,7 +993,7 @@
 
         drawBackgroundLayer(t, globalProg, shotProgress);
         drawPanelCharacters(shot, lineIdx, localTime, shotDur, isRehook, globalProg, t);
-        drawMarvelHeaderHUD(shot, t, state.totalDuration);
+        drawVaultHeaderHUD(shot, t, state.totalDuration);
         drawNarratorCaptionBox(shot, localTime);
         drawComicSfx(shot, lineIdx, localTime);
         drawImpactFlash(lineIdx, localTime, isRehook, t);
@@ -1015,7 +1009,7 @@
         }
         const pal = state.palette;
         const script = state.script || {};
-        const seriesTitle = String(script.series_name || "EARTH-616").toUpperCase();
+        const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
         const partNum = script.part_number || 1;
         const totalParts = script.total_parts || 1;
         const leadKey = script.lead_character_key || state.shots[0]?.character_key;
@@ -1065,7 +1059,7 @@
         ctx.strokeStyle = "#000000";
         ctx.strokeRect(44, 54, WIDTH - 88, 96);
         drawComicStrokeText(
-          `EARTH-616-EXPLAINED • PART ${partNum} OF ${totalParts}`,
+          `THE MANHWA VAULT • PART ${partNum} OF ${totalParts}`,
           WIDTH / 2,
           104,
           `900 36px ${FONT_COMIC}`,
@@ -1104,7 +1098,7 @@
         ctx.font = `900 34px ${FONT_COMIC}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${seriesTitle} (${script.year || "EARTH-616"})`.slice(0, 36), WIDTH / 2, ry + 34);
+        ctx.fillText(`${seriesTitle} (${script.year || "MANHWA VAULT"})`.slice(0, 36), WIDTH / 2, ry + 34);
         ctx.restore();
 
         return canvas.toDataURL("image/jpeg", quality || 0.92);
