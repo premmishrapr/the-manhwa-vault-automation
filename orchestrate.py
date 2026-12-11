@@ -96,11 +96,11 @@ SHEET_COLUMNS = [
 ]
 
 DESCRIPTION_FOOTER = (
-    "Follow the complete saga part by part on Earth-616-Explained!\n\n"
-    "Which Marvel comic arc should we break down next? Drop your pick in the comments.\n\n"
-    "Disclaimer: Earth-616-Explained is an independent fan-run commentary and educational lore channel. "
-    "All comic characters, storylines, and trademarks belong to their respective owners.\n\n"
-    "#shorts #marvelcomics #earth616 #comicsexplained #marvellore"
+    "Follow the complete saga part by part on The Manhwa Vault (@ManhwaVaultDaily)!\n\n"
+    "Which Manhwa or Anime arc should we unlock from the Vault next? Drop your pick in the comments.\n\n"
+    "Disclaimer: The Manhwa Vault is an independent fan-run commentary and lore analysis channel. "
+    "All manhwa, anime, manga characters, storylines, and trademarks belong to their respective owners.\n\n"
+    "#shorts #manhwa #anime #animelore #globalfreeze #sololeveling #jujutsukaisen #webtoon"
 )
 
 FORBIDDEN_OPENERS = (
@@ -173,9 +173,9 @@ def resolve_primary_characters(primary_chars_str, registry, fallback_text=""):
                 allowed_keys.append(dyn_key)
                 character_metadata[dyn_key] = {
                     "display_name": item.strip(),
-                    "fandom_page": f"{item.strip().replace(' ', '_')}_(Earth-616)",
+                    "fandom_page": item.strip().replace(" ", "_"),
                     "base_character_key": dyn_key,
-                    "accent_color": "#EF4444",
+                    "accent_color": "#00D4FF",
                     "aliases": [],
                 }
 
@@ -212,17 +212,17 @@ def parse_part_info(part_str):
 
 def determine_arc_theme(series_name, category="", notes=""):
     blob = f"{series_name} {category} {notes}".lower()
-    if any(k in blob for k in ("doom", "latveria", "secret wars", "infamous iron man")):
-        return "doom_emerald"
-    if any(k in blob for k in ("scarlet", "house of m", "chaos", "phoenix", "disassembled", "wanda")):
-        return "scarlet_chaos"
-    if any(k in blob for k in ("hulk", "gamma", "immortal", "planet hulk", "world war hulk")):
-        return "gamma_horror"
-    if any(k in blob for k in ("infinity", "annihilation", "thanos", "galactus", "surfer", "cosmic", "gorr", "thor", "secret invasion")):
+    if any(k in blob for k in ("global freeze", "zhang yi", "ice age", "blizzard", "bunker", "apocalypse")):
         return "cosmic_infinity"
-    if any(k in blob for k in ("knull", "venom", "carnage", "symbiote", "king in black", "kraven")):
+    if any(k in blob for k in ("solo leveling", "jinwoo", "shadow monarch", "igris", "beru", "arise")):
         return "symbiote_abyss"
-    return "classic_marvel"
+    if any(k in blob for k in ("jujutsu", "sukuna", "gojo", "shibuya", "berserk", "guts", "griffith", "eclipse", "chainsaw")):
+        return "scarlet_chaos"
+    if any(k in blob for k in ("omniscient", "dokja", "constellation", "tower of god")):
+        return "doom_emerald"
+    if any(k in blob for k in ("monster", "mutant", "horror", "curse")):
+        return "gamma_horror"
+    return "cosmic_infinity"
 
 
 def load_published_records():
@@ -386,12 +386,12 @@ def build_gemini_prompt(row, allowed_keys, character_metadata, part_num, total_p
         if next_part_context and part_num < total_parts
         else (
             f"This is the FINAL part (Part {part_num} of {total_parts}). "
-            "Deliver a chilling finale verdict in the final line that loops seamlessly into Line 0 and challenges viewers which Marvel saga to cover next."
+            "Deliver a chilling finale verdict in the final line that loops seamlessly into Line 0 and challenges viewers which Manhwa or Anime saga to unlock next."
         )
     )
 
-    return f"""You are the head writer and viral YouTube Shorts director for the US channel "Earth-616-Explained".
-Write an ultra-high-retention, canon-accurate Marvel Earth-616 comic breakdown script engineered for 65%+ Stayed-to-Watch and 100%+ Loop Retention:
+    return f"""You are the head writer and viral YouTube Shorts director for the US channel "The Manhwa Vault" (@ManhwaVaultDaily).
+Write an ultra-high-retention, canon-accurate Manhwa / Anime / Manga dark lore breakdown script engineered for 65%+ Stayed-to-Watch and 100%+ Loop Retention:
 
 Episode Details:
 - Sr. No.: {row['Sr. No.']}
@@ -411,42 +411,42 @@ NEVER output any character key outside this list!
 
 VIRAL RETENTION & PSYCHOLOGY RULES (MANDATORY):
 1. **Length & Pacing:** Output EXACTLY 8 to 10 punchy spoken lines in `lines`, totaling 85 to 105 words total (35 to 41 seconds when spoken briskly; max 10-12 words per line). Zero filler, zero slow buildup.
-2. **STAGE 1 — "MCU Lied To You" Opening Hook (Line 0, 0-2s scroll-stopper):**
-   - MUST name the iconic Marvel character or threat (e.g., "{lead_display}", "Doctor Doom", "Mephisto", "Spider-Man", "Thanos", "Galactus") within the FIRST 4 WORDS.
-   - Hook casual movie fans immediately by contrasting the MCU/movies with brutal Earth-616 comic canon (e.g., "Doctor Doom was watered down by the MCU—his own mother traded his soul to the Devil.").
-   - NEVER open with obscure names alone ("Young Victor", "In Latveria") or weak intros ("Welcome to", "In this video", "Hey guys", "Today we", "In Part").
-   - Pair Shot 0 with `comicSplash` or `characterClash`.
+2. **STAGE 1 — Ruthless Scroll-Stopper Hook (Line 0, 0-2s):**
+  - MUST name the iconic character or series (e.g., "{lead_display}", "Zhang Yi", "Sung Jinwoo", "Sukuna", "Gojo", "Kim Dokja", "Guts") within the FIRST 4 WORDS.
+  - Hook US anime & manhwa fans immediately with a brutal betrayal, overpowered twist, or chilling dark canon fact (e.g., "Zhang Yi was eaten alive by the neighbors he saved—until he woke up one month before the freeze.").
+  - NEVER open with weak intros ("Welcome to", "In this video", "Hey guys", "Today we", "In Part").
+  - Pair Shot 0 with `comicSplash` or `characterClash`.
 3. **ONE KEY BEAT ONLY — ZERO PLOT OVERLOAD (Lines 1-3):**
-   - Focus strictly on ONE single dramatic conflict or turning point. NEVER cram multiple factions, side-villains, or subplots into one Short.
-   - Keep focus on MAX 2 characters/factions so the viewer never gets confused. Every line must be direct cause-and-effect action, never a Wikipedia summary.
+  - Focus strictly on ONE single dramatic conflict, revenge move, or power-scaling turning point. NEVER cram multiple side-plots into one Short.
+  - Keep focus on MAX 2 characters/factions so the viewer never gets confused. Every line must be direct cause-and-effect action, never a Wikipedia summary.
 4. **STAGE 2 — Mid-Video Re-Hook (Line 4, ~13-16s pattern-interrupt after dead silence):**
-   - Right after a dramatic silence beat, drop a sharp twist or contradiction (e.g., "But here's what the movies hid—...", "Then he made a move even the Avengers couldn't stop...").
-   - Pair Shot 4 with `characterClash` or `cosmicReveal`.
-5. **Climax Payoff (Lines 5 to N-2):** Deliver the visceral comic-canon payoff of the twist with concrete stakes.
+  - Right after a dramatic silence beat, drop a sharp twist or ruthless counter-move (e.g., "But they didn't know he had already emptied ten billion in supplies...", "Then he uttered a single word that froze every S-Rank in the room...").
+  - Pair Shot 4 with `characterClash` or `cosmicReveal`.
+5. **Climax Payoff (Lines 5 to N-2):** Deliver the cold, satisfying canon payoff of the twist with concrete stakes.
 6. **STAGE 3 — Seamless Infinite Loop Cliffhanger (Final Line, ~36-40s):**
-   - Engineer the final line so its last words flow GRAMMATICALLY right back into the first words of Line 0 when the Short auto-loops (ending with an em-dash `—`), while teasing Next Part Context (if Part {part_num} < {total_parts}) or the finale verdict (if Part {part_num} == {total_parts}).
-   - Example loop: Final line ends `"...and that forbidden bargain is the exact reason why—"` -> Line 0 starts `"Doctor Doom was watered down by the MCU..."`.
-7. `redacted_stamp`: 2 to 4 bold uppercase words stamped over the blurred first 1.5s reveal (e.g., "TOO DARK FOR MCU", "MCU HID THIS", "MARVEL BANNED THIS", "NEVER IN MOVIES").
+  - Engineer the final line so its last words flow GRAMMATICALLY right back into the first words of Line 0 when the Short auto-loops (ending with an em-dash `—`), while teasing Next Part Context (if Part {part_num} < {total_parts}) or the finale verdict (if Part {part_num} == {total_parts}).
+  - Example loop: Final line ends `"...and that ruthless revenge is the exact reason why—"` -> Line 0 starts `"Zhang Yi was eaten alive by the neighbors he saved..."`.
+7. `redacted_stamp`: 2 to 4 bold uppercase words stamped over the blurred first 1.5s reveal (e.g., "TOO DARK FOR ANIME", "BRUTAL BETRAYAL", "RUTHLESS COMEBACK", "GOD-TIER POWER").
 8. `arc_theme`: choose one of ["doom_emerald", "scarlet_chaos", "gamma_horror", "cosmic_infinity", "symbiote_abyss", "classic_marvel"] (recommended: "{default_theme}").
 9. `shots`: exact 1-to-1 array matching `lines` (same length, `lineIndex` 0..N-1). Each shot object has:
   - `lineIndex`: integer
   - `preset`: one of ["comicSplash", "panelAction", "characterClash", "originFlashback", "cosmicReveal", "cliffhangerPanel"]
   - `character_key`: MUST be from the allowed list above
   - `secondary_character_key`: optional string from the allowed list above (use only for `characterClash` when two distinct allowed characters are present)
-  - `caption_box`: short uppercase comic narrator box (2-6 words)
-  - `sfx_word`: optional classic comic SFX (e.g., "DOOM!", "KRAKOOM!", "SNAP!", "SHING!", "THOOM!") or ""
+  - `caption_box`: short uppercase narrator box (2-6 words)
+  - `sfx_word`: optional sharp anime/manhwa SFX (e.g., "ARISE!", "FREEZE!", "SLASH!", "CRACK!", "BOOM!", "DOMAIN!") or ""
   - `headline`: punchy uppercase panel headline (MAX 42 chars)
-  - `issue_tag`: format "{row['Series Name'].upper()} • {row['Year'] or 'EARTH-616'}"
-10. `thumbnail_hook`: 3 to 5 bold uppercase words for the 9:16 comic cover thumbnail.
+  - `issue_tag`: format "{row['Series Name'].upper()} • {row['Year'] or 'MANHWA VAULT'}"
+10. `thumbnail_hook`: 3 to 5 bold uppercase words for the 9:16 manhwa cover thumbnail.
 11. `youtube_title`: High-CTR curiosity title UNDER 88 chars including `(Part {part_num})` and `#shorts` (do NOT repeat Part number twice).
 12. `youtube_description`: 2-3 sentence hooky lore summary (standard channel disclaimer footer will be preserved/appended).
-13. `debate_comment`: ONE short, spicy, polarizing Marvel fan debate question (MAX 140 chars, ending with 👇) to post as the first comment so viewers argue while the Short loops.
-14. `tags`: 10 to 15 US Marvel Shorts search tags including "earth-616-explained", "marvel comics", the series name, and primary character names.
+13. `debate_comment`: ONE short, spicy, polarizing anime/manhwa fan debate question (MAX 140 chars, ending with 👇) to post as the first comment so viewers argue while the Short loops.
+14. `tags`: 10 to 15 US Manhwa/Anime Shorts search tags including "the manhwa vault", "manhwa recap", "anime lore", the series name, and primary character names.
 
 Return ONLY valid JSON matching this exact top-level schema:
 {{
   "arc_theme": "...",
-  "redacted_stamp": "TOO DARK FOR MCU",
+  "redacted_stamp": "TOO DARK FOR ANIME",
   "thumbnail_hook": "...",
   "lines": ["...", "..."],
   "shots": [
@@ -456,9 +456,9 @@ Return ONLY valid JSON matching this exact top-level schema:
       "character_key": "{allowed_keys[0]}",
       "secondary_character_key": null,
       "caption_box": "...",
-      "sfx_word": "DOOM!",
+      "sfx_word": "CRACK!",
       "headline": "...",
-      "issue_tag": "{row['Series Name'].upper()} • {row['Year'] or '616'}"
+      "issue_tag": "{row['Series Name'].upper()} • {row['Year'] or 'VAULT'}"
     }}
   ],
   "youtube_title": "...",
@@ -469,9 +469,9 @@ Return ONLY valid JSON matching this exact top-level schema:
 
 
 def build_deterministic_fallback_script(row, allowed_keys, character_metadata, part_num, total_parts, next_part_context, default_theme):
-    series = row["Series Name"] or "Marvel Saga"
+    series = row["Series Name"] or "Manhwa Vault Saga"
     topic = row["Topic"] or series
-    year = row["Year"] or "Earth-616"
+    year = row["Year"] or "Manhwa Vault"
     notes = row["Notes"] or f"a brutal turning point in {series} ({year})"
     lead_key = allowed_keys[0]
     lead_name = character_metadata[lead_key]["display_name"]
@@ -483,7 +483,7 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
         notes_clean = notes_clean[:73].rsplit(" ", 1)[0].rstrip(",;:-")
     notes_lower_lead = (
         notes_clean[:1].lower() + notes_clean[1:]
-        if notes_clean and not notes_clean.startswith(("Latveria", "Earth", "New York", "Asgard", "Titan", "Krakoa", "Marvel"))
+        if notes_clean and not notes_clean.startswith(("Zhang", "Sung", "Gojo", "Sukuna", "Kim", "Guts", "Griffith", "Shibuya", "Jeju"))
         else notes_clean
     )
 
@@ -494,7 +494,7 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
             )
         else:
             closing_line = (
-                f"And in Part {part_num + 1}, this obsession sparks a war proving why—"
+                f"And in Part {part_num + 1}, this ruthless comeback sparks chaos proving why—"
             )
     else:
         closing_line = (
@@ -502,13 +502,13 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
         )
 
     lines = [
-        f"{lead_name} was watered down by the MCU—one dark betrayal in {series} changed everything.",
-        f"In {year}, {topic} forced {lead_name} to cross every forbidden line.",
-        f"Canon reveals {notes_lower_lead}, turning survival into pure obsession.",
-        f"Every alliance shattered the second {second_name} stepped into the battle.",
-        f"But here's what the movies hid—{lead_name} never once begged for mercy.",
-        f"Instead, that ruthless counterstrike scarred Marvel continuity forever.",
-        f"One desperate bargain echoed beyond mortal reach—and nothing stayed the same.",
+        f"{lead_name} was pushed past the breaking point—one dark betrayal in {series} changed everything.",
+        f"When {topic} hit, {lead_name} refused to play by the old rules.",
+        f"Canon reveals {notes_lower_lead}, turning survival into cold calculation.",
+        f"Every fragile alliance shattered the second {second_name} stepped into the spotlight.",
+        f"But here's the twist nobody saw coming—{lead_name} never once begged for mercy.",
+        f"Instead, that ruthless counterstrike rewrote the balance of power forever.",
+        f"One cold decision echoed across the entire world—and nobody walked away untouched.",
         closing_line,
     ]
 
@@ -522,25 +522,25 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
         "panelAction",
         "cliffhangerPanel",
     ]
-    sfx_pool = ["KRAKOOM!", "", "THOOM!", "SHING!", "SNAP!", "DOOM!", "", ""]
+    sfx_pool = ["CRACK!", "", "SLASH!", "BOOM!", "FREEZE!", "ARISE!", "", ""]
     captions = [
-        f"{year} • EARTH-616 CANON",
-        "THE ORIGIN IGNITES",
-        "FORBIDDEN POWER",
+        f"{year} • MANHWA VAULT",
+        "THE BETRAYAL BEGINS",
+        "HIDDEN POWER",
         "SHATTERED ALLIANCE",
-        "WHAT MOVIES HID",
+        "COLDEST TWIST",
         "THE RUTHLESS STRIKE",
-        "CANON REWRITTEN",
+        "WORLD REWRITTEN",
         f"PART {part_num + 1} TEASE" if part_num < total_parts else "FINAL VERDICT",
     ]
     headlines = [
         f"{lead_name.upper()} UNLEASHED",
         topic.upper()[:42],
-        "THE SECRET PACT",
+        "THE SECRET MOVE",
         f"{lead_name.upper()} VS {second_name.upper()}"[:42],
-        "TOO DARK FOR MCU",
+        "TOO DARK FOR ANIME",
         "NO MERCY GIVEN",
-        "HISTORY SHATTERED",
+        "POWER SHIFTED",
         "WHAT HAPPENS NEXT?" if part_num < total_parts else "THE SAGA FINALE",
     ]
 
@@ -566,43 +566,41 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
             "issue_tag": issue_tag,
         })
 
-    base_title = f"Why The MCU Hid {lead_name}'s Darkest Moment (Part {part_num}) #shorts"
-    if len(base_title) >= 88:
-        base_title = f"{series}: {topic} (Part {part_num}) #shorts"
+    base_title = f"{topic} (Part {part_num}) #shorts"
     if len(base_title) >= 88:
         max_topic = 88 - len(f" (Part {part_num}) #shorts") - 1
         base_title = f"{topic[:max_topic].rstrip()} (Part {part_num}) #shorts"
 
     summary = (
-        f"Inside {series} ({year}), {topic} pushed {lead_name} to the brink in Earth-616 Marvel Comics canon. "
-        f"Discover the key turning point involving {', '.join(character_metadata[k]['display_name'] for k in allowed_keys[:2])}."
+        f"Inside {series} ({year}), {topic} pushed {lead_name} to the edge in this dark lore breakdown. "
+        f"Watch how the confrontation with {', '.join(character_metadata[k]['display_name'] for k in allowed_keys[:2])} changed the story forever."
     )
 
     if len(allowed_keys) > 1 and second_name != lead_name:
-        debate_comment = f"Be honest — was {lead_name} actually justified against {second_name} here, or did they go too far? 👇"
+        debate_comment = f"Be honest — was {lead_name} completely justified against {second_name} here, or too ruthless? 👇"
     else:
-        debate_comment = f"Be honest — is {lead_name} way stronger in Earth-616 than the MCU ever showed? Drop your take 👇"
+        debate_comment = f"Be honest — would you survive what {lead_name} went through here, or fold immediately? 👇"
 
     return {
         "arc_theme": default_theme,
-        "redacted_stamp": "TOO DARK FOR MCU",
-        "thumbnail_hook": f"MCU HID {lead_name.upper()}"[:34],
+        "redacted_stamp": "TOO DARK FOR ANIME",
+        "thumbnail_hook": f"{lead_name.upper()} UNLEASHED"[:34],
         "lines": lines,
         "shots": shots,
         "youtube_title": base_title,
         "youtube_description": f"{summary}\n\n{DESCRIPTION_FOOTER}",
         "debate_comment": debate_comment[:160],
         "tags": [
-            "earth-616-explained",
-            "marvel comics",
-            "earth 616",
-            "marvel lore",
-            "comics explained",
-            "youtube shorts",
+            "the manhwa vault",
+            "manhwa recap",
+            "anime lore",
+            "manhwa shorts",
+            "anime shorts",
+            "webtoon",
             series.lower(),
             topic.lower(),
             *[character_metadata[k]["display_name"].lower() for k in allowed_keys[:4]],
-            f"marvel {year}".strip(),
+            f"manhwa {year}".strip(),
         ],
     }
 
@@ -641,12 +639,12 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
 
     raw_stamp = str(raw_script.get("redacted_stamp") or fallback["redacted_stamp"]).strip().upper()
     stamp_words = raw_stamp.split()[:4]
-    redacted_stamp = (" ".join(stamp_words) if stamp_words else "TOO DARK FOR MCU")[:24]
+    redacted_stamp = (" ".join(stamp_words) if stamp_words else "TOO DARK FOR ANIME")[:24]
 
     raw_shots = raw_script.get("shots") or []
     allowed_set = set(allowed_keys)
-    series_upper = (row["Series Name"] or "EARTH-616").upper()
-    default_issue_tag = f"{series_upper} • {row['Year'] or 'EARTH-616'}".strip(" •")
+    series_upper = (row["Series Name"] or "MANHWA VAULT").upper()
+    default_issue_tag = f"{series_upper} • {row['Year'] or 'MANHWA VAULT'}".strip(" •")
     rehook_idx = len(lines) // 2
 
     validated_shots = []
@@ -719,7 +717,7 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
     yt_desc = str(raw_script.get("youtube_description") or "").strip()
     if not yt_desc:
         yt_desc = fallback["youtube_description"]
-    elif "Earth-616-Explained is an independent fan-run commentary" not in yt_desc:
+    elif "The Manhwa Vault is an independent fan-run commentary" not in yt_desc:
         yt_desc = f"{yt_desc}\n\n{DESCRIPTION_FOOTER}"
 
     debate_comment = str(raw_script.get("debate_comment") or fallback["debate_comment"]).strip()
@@ -729,8 +727,9 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
 
     raw_tags = raw_script.get("tags") if isinstance(raw_script.get("tags"), list) else []
     mandatory = [
-        "earth-616-explained",
-        "marvel comics",
+        "the manhwa vault",
+        "manhwa recap",
+        "anime lore",
         row["Series Name"].lower().strip(),
         *[character_metadata[k]["display_name"].lower() for k in allowed_keys[:4]],
     ]
@@ -745,7 +744,7 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
         if len(final_tags) >= 15:
             break
     while len(final_tags) < 10:
-        extra = f"marvel lore {len(final_tags)}"
+        extra = f"manhwa lore {len(final_tags)}"
         final_tags.append(extra)
 
     thumb_hook = str(raw_script.get("thumbnail_hook") or fallback["thumbnail_hook"]).strip().upper()
@@ -894,7 +893,7 @@ def build_youtube_service():
 
 
 def verify_youtube_channel_lock(youtube):
-    expected_name = os.environ.get("EXPECTED_CHANNEL_NAME", "Earth-616-Explained").strip() or "Earth-616-Explained"
+    expected_name = os.environ.get("EXPECTED_CHANNEL_NAME", "The Manhwa Vault").strip() or "The Manhwa Vault"
     resp = youtube.channels().list(part="snippet", mine=True).execute()
     items = resp.get("items") or []
     if not items:
@@ -942,7 +941,7 @@ def upload_video_and_thumbnail(youtube, script_data, video_path, thumb_path, pri
             print(f"[orchestrate] YouTube upload progress: {int(status.progress() * 100)}%")
 
     video_id = response["id"]
-    video_url = "https://" + f"[www.youtube.com/shorts/](https://www.youtube.com/shorts/){video_id}"
+    video_url = f"[https://www.youtube.com/shorts/](https://www.youtube.com/shorts/){video_id}"
     print(f"[orchestrate] Uploaded Short ({privacy_status}): {video_url}")
 
     if thumb_path.exists():
@@ -991,7 +990,7 @@ def post_debate_comment(youtube, video_id, comment_text):
 
 
 def find_or_create_playlist_and_insert(youtube, series_name, video_id, privacy_status):
-    playlist_title = f"{series_name} — Complete Comic Explained"
+    playlist_title = f"{series_name} — Complete Lore Explained"
     try:
         playlist_id = None
         page_token = None
@@ -1020,8 +1019,8 @@ def find_or_create_playlist_and_insert(youtube, series_name, video_id, privacy_s
                         "snippet": {
                             "title": playlist_title,
                             "description": (
-                                f"Complete part-by-part Marvel Comics Earth-616 breakdown of {series_name} "
-                                "by Earth-616-Explained."
+                                f"Complete part-by-part Manhwa & Anime lore breakdown of {series_name} "
+                                "by The Manhwa Vault (@ManhwaVaultDaily)."
                             ),
                             "defaultLanguage": "en",
                         },
@@ -1064,32 +1063,32 @@ def run_subprocess(cmd, desc):
 def get_offline_sample_episode():
     row = {
         "Sr. No.": "1",
-        "Series Name": "Books of Doom",
-        "Part": "Part 1 of 6",
-        "Topic": "The Cursed Childhood of Victor Von Doom",
-        "Category": "Origin / Villain Saga",
-        "Year": "2005",
+        "Series Name": "Global Freeze: I Created an Apocalypse Shelter",
+        "Part": "Part 1 of 12",
+        "Topic": "How Betrayal in a -70°C Ice Age Awakened Zhang Yi's Spatial Power",
+        "Category": "Global Freeze Saga",
+        "Year": "2023",
         "Status": "Pending",
         "Notes": (
-            "In Latveria, young Victor Von Doom witnesses his mother Cynthia's soul claimed by Mephisto "
-            "and swears to conquer science and dark sorcery."
+            "Supernova triggers December 2050 ice age; kind-hearted Zhang Yi is betrayed and killed "
+            "by neighbors he helped, then reborn one month early with a pocket dimension."
         ),
-        "Primary Characters": "Doctor Doom, Cynthia Von Doom, Mephisto",
+        "Primary Characters": "Zhang Yi, Greedy Neighbors",
         "YouTube_ID": "",
         "YouTube_URL": "",
         "Published_At": "",
         "_sheet_row": 2,
     }
     next_part_context = {
-        "part": "Part 2 of 6",
-        "topic": "Empire State University & The Scar That Doomed Reed Richards",
-        "notes": "Victor builds the machine to breach Mephisto's realm, ignores Reed Richards' flaw warning, and shatters his face.",
+        "part": "Part 2 of 12",
+        "topic": "How Zhang Yi Emptied a 10-Billion-Yuan Warehouse in One Night",
+        "notes": "Using his Walmart warehouse supervisor access and spatial storage where time stops, Zhang Yi secretly drains billions in food, medicine, and fuel before the freeze hits.",
     }
     return row, next_part_context
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Earth-616-Explained Cloud Shorts Orchestrator")
+    parser = argparse.ArgumentParser(description="The Manhwa Vault Cloud Shorts Orchestrator")
     parser.add_argument("--sr-no", default=os.environ.get("SR_NO", ""), help="Override exact Sr. No. row")
     parser.add_argument("--dry-run", action="store_true", help="Build video and thumbnail without uploading")
     parser.add_argument("--synthetic", action="store_true", help="Use offline synthetic TTS audio")
@@ -1097,7 +1096,7 @@ def main():
     parser.add_argument(
         "--offline-smoke",
         action="store_true",
-        help="Run full offline smoke test for Sr. No. 1 (Books of Doom — Part 1 of 6)",
+        help="Run full offline smoke test for Sr. No. 1 (Global Freeze — Part 1 of 12)",
     )
     args = parser.parse_args()
 
@@ -1123,7 +1122,7 @@ def main():
             return
 
     if args.offline_smoke:
-        print("[orchestrate] Running offline smoke test for Sr. No. 1 (Books of Doom — Part 1 of 6)")
+        print("[orchestrate] Running offline smoke test for Sr. No. 1 (Global Freeze — Part 1 of 12)")
         row, next_part_context = get_offline_sample_episode()
         sheets_service = None
         sheet_id = ""
@@ -1183,7 +1182,7 @@ def main():
         voice_cmd.append("--synthetic")
     run_subprocess(voice_cmd, "voice synthesis & mastering")
 
-    # 2. 3-Layer Canonical Marvel Character Art Resolution
+    # 2. 3-Layer Canonical Character Art Resolution
     env_flag = os.environ.copy()
     env_flag["DRY_RUN"] = "true" if dry_run else "false"
 
@@ -1203,7 +1202,7 @@ def main():
     if proc_char.returncode != 0:
         raise RuntimeError(f"character_engine.mjs failed with exit code {proc_char.returncode}")
 
-    # 3. 2.5D Parallax Comic Canvas & FFmpeg Video Rendering
+    # 3. 2.5D Parallax Canvas & FFmpeg Video Rendering
     render_cmd = [
         "node",
         str(ROOT_DIR / "render.mjs"),
