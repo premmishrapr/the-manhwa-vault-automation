@@ -233,6 +233,7 @@ async function fetchSeriesCoverFromAniList(seriesName) {
   }
 
   const cleanSearch = String(seriesName || "")
+    .replace(/\//g, " ")
     .split("—")[0]
     .split(":")[0]
     .trim();
@@ -355,7 +356,6 @@ function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#00D4
 }
 
 export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder, seriesName = "") {
-  // Layer 1: Local Custom Art Vault (assets/characters/<character_key>.(png|jpg|jpeg|webp))
   const localImages = findExistingImagesInDir(LOCAL_VAULT_DIR, characterKey);
   if (localImages.length > 0) {
     return {
@@ -368,7 +368,6 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     };
   }
 
-  // Check cached download in cache/characters/
   const cachedExact = findCachedFile(CHAR_CACHE_DIR, characterKey);
   if (cachedExact) {
     return {
@@ -381,7 +380,6 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     };
   }
 
-  // Layer 2A: Series-specific Fandom Wiki
   try {
     const fandomHit = await resolveViaFandomWiki(entry, seriesName);
     if (fandomHit?.imageUrl) {
@@ -400,7 +398,6 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     console.warn(`[character_engine] Fandom wiki warning (${entry.display_name}): ${err.message}`);
   }
 
-  // Layer 2B: AniList GraphQL API (covers Anime, Manga, Manhwa, Manhua)
   try {
     const aniHit = await resolveViaAniListCharacter(entry.display_name);
     if (aniHit?.imageUrl) {
@@ -419,7 +416,6 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     console.warn(`[character_engine] AniList API warning (${entry.display_name}): ${err.message}`);
   }
 
-  // Layer 2C: Jikan / MyAnimeList API
   try {
     const jikanHit = await resolveViaJikanCharacter(entry.display_name);
     if (jikanHit?.imageUrl) {
@@ -438,7 +434,6 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     console.warn(`[character_engine] Jikan API warning (${entry.display_name}): ${err.message}`);
   }
 
-  // Layer 3: Stylized Dark Manhwa Card Fallback (ensures niche/group characters like "Greedy Neighbors" never crash the pipeline)
   const cardPath = generateStylizedManhwaCardSvg(characterKey, entry);
   return {
     character_key: characterKey,
