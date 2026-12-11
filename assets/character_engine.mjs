@@ -23,7 +23,6 @@ const CHAR_GT = String.fromCharCode(62);
 const CHAR_DQUOTE = String.fromCharCode(34);
 const CHAR_SQUOTE = String.fromCharCode(39);
 const CHAR_SLASH = String.fromCharCode(47);
-const CHAR_BSLASH = String.fromCharCode(92);
 
 const FANDOM_WIKI_MAP = [
   { key: "sololeveling", api: "https://solo-leveling.fandom.com/api.php" },
@@ -103,31 +102,6 @@ function escapeXml(str) {
   s = replaceSubstr(s, CHAR_DQUOTE, CHAR_AMP + "quot;");
   s = replaceSubstr(s, CHAR_SQUOTE, CHAR_AMP + "apos;");
   return s;
-}
-
-function escapeRegexLiteral(str) {
-  const specials = [
-    CHAR_BSLASH,
-    String.fromCharCode(94),
-    String.fromCharCode(36),
-    String.fromCharCode(46),
-    String.fromCharCode(124),
-    String.fromCharCode(63),
-    String.fromCharCode(42),
-    String.fromCharCode(43),
-    String.fromCharCode(40),
-    String.fromCharCode(41),
-    String.fromCharCode(91),
-    String.fromCharCode(93),
-    String.fromCharCode(123),
-    String.fromCharCode(125),
-  ];
-  let out = String(str || "");
-  for (let i = 0; i < specials.length; i++) {
-    const sp = specials[i];
-    out = replaceSubstr(out, sp, CHAR_BSLASH + sp);
-  }
-  return out;
 }
 
 function isVariantFileName(fileName, baseKey) {
@@ -596,6 +570,18 @@ export async function resolveEpisodeAssets({
     resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder, seriesName);
   }
 
+  const shots = Array.isArray(scriptData.shots) ? scriptData.shots : [];
+  const shotScenes = shots.map((shot, idx) => {
+    const cKey = shot?.character_key || scriptData.lead_character_key || Array.from(requiredKeys)[0] || "zhang_yi";
+    const pool = resolvedCharacters[cKey]?.variant_paths || [];
+    const chosenPath = pool.length > 0 ? pool[idx % pool.length] : "";
+    return {
+      shot_index: idx,
+      character_key: cKey,
+      image_path: chosenPath,
+    };
+  });
+
   const year = scriptData.year || "";
   const issueTag = scriptData.shots?.[0]?.issue_tag || `${seriesName.toUpperCase()} • ${year || "MANHWA VAULT"}`;
 
@@ -621,6 +607,7 @@ export async function resolveEpisodeAssets({
     cover_path: coverInfo.path,
     cover_source: coverInfo.source,
     characters: resolvedCharacters,
+    shot_scenes: shotScenes,
   };
 
   if (outManifestPath) {
