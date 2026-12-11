@@ -26,6 +26,23 @@ const SERIES_FANDOM_WIKIS = [
   { match: /chainsaw\s*man/i, api: "https://chainsaw-man.fandom.com/api.php" },
 ];
 
+function replaceSubstr(text, target, replacement) {
+  const src = String(text || "");
+  if (!target) return src;
+  let result = "";
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith(target, i)) {
+      result += replacement;
+      i += target.length;
+    } else {
+      result += src[i];
+      i += 1;
+    }
+  }
+  return result;
+}
+
 function safeSlug(value) {
   const raw = String(value || "episode").toLowerCase();
   let out = "";
@@ -35,7 +52,7 @@ function safeSlug(value) {
     out += isAlphaNum ? ch : "_";
   }
   while (out.includes("__")) {
-    out = out.split("__").join("_");
+    out = replaceSubstr(out, "__", "_");
   }
   while (out.startsWith("_")) {
     out = out.slice(1);
@@ -47,27 +64,34 @@ function safeSlug(value) {
 }
 
 function titleCaseFromKey(key) {
-  return String(key || "character")
-    .split("_")
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  const cleaned = replaceSubstr(String(key || "character"), "_", " ");
+  const parts = cleaned.split(" ");
+  const words = [];
+  for (let i = 0; i < parts.length; i++) {
+    const w = parts[i];
+    if (w) {
+      words.push(w.charAt(0).toUpperCase() + w.slice(1));
+    }
+  }
+  return words.join(" ") || "Character";
 }
 
 function escapeXml(str) {
-  return String(str || "")
-    .split("&").join("&")
-    .split("<").join("<")
-    .split(">").join(">")
-    .split('"').join(""")
-    .split("'").join("'");
+  let s = String(str || "");
+  s = replaceSubstr(s, "&", "&");
+  s = replaceSubstr(s, "<", "<");
+  s = replaceSubstr(s, ">", ">");
+  s = replaceSubstr(s, '"', """);
+  s = replaceSubstr(s, "'", "'");
+  return s;
 }
 
 function escapeRegexLiteral(str) {
   const specials = ["\\", "^", "$", ".", "|", "?", "*", "+", "(", ")", "[", "]", "{", "}"];
   let out = String(str || "");
-  for (const sp of specials) {
-    out = out.split(sp).join("\\" + sp);
+  for (let i = 0; i < specials.length; i++) {
+    const sp = specials[i];
+    out = replaceSubstr(out, sp, "\\" + sp);
   }
   return out;
 }
@@ -77,7 +101,8 @@ function findExistingImagesInDir(dir, baseKey) {
   const primary = [];
   const variants = [];
 
-  for (const ext of IMAGE_EXTENSIONS) {
+  for (let i = 0; i < IMAGE_EXTENSIONS.length; i++) {
+    const ext = IMAGE_EXTENSIONS[i];
     const exactPath = path.join(dir, `${baseKey}${ext}`);
     if (fs.existsSync(exactPath) && fs.statSync(exactPath).size > 0) {
       primary.push(exactPath);
@@ -86,7 +111,8 @@ function findExistingImagesInDir(dir, baseKey) {
 
   const files = fs.readdirSync(dir).sort();
   const variantPattern = new RegExp(`^${escapeRegexLiteral(baseKey)}_(\\d+)\\.(png|jpe?g|webp)$`, "i");
-  for (const file of files) {
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
     if (variantPattern.test(file)) {
       const full = path.join(dir, file);
       if (fs.statSync(full).size > 0) {
@@ -100,7 +126,8 @@ function findExistingImagesInDir(dir, baseKey) {
 
 function findCachedFile(dir, slug) {
   if (!fs.existsSync(dir)) return null;
-  for (const ext of IMAGE_EXTENSIONS) {
+  for (let i = 0; i < IMAGE_EXTENSIONS.length; i++) {
+    const ext = IMAGE_EXTENSIONS[i];
     const candidate = path.join(dir, `${slug}${ext}`);
     if (fs.existsSync(candidate) && fs.statSync(candidate).size > 1024) {
       return candidate;
@@ -197,7 +224,8 @@ async function resolveViaJikanCharacter(displayName) {
   const url = `${JIKAN_API_URL}/characters?q=${encodeURIComponent(displayName)}&limit=3`;
   const data = await fetchJson(url);
   const items = Array.isArray(data?.data) ? data.data : [];
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     const imgUrl = item?.images?.jpg?.image_url || item?.images?.webp?.image_url;
     if (imgUrl && !imgUrl.includes("questionmark")) {
       return { imageUrl: imgUrl, matchedName: item?.name || displayName };
@@ -208,13 +236,14 @@ async function resolveViaJikanCharacter(displayName) {
 
 async function fetchFandomPageImage(fandomApiUrl, pageTitle) {
   if (!fandomApiUrl || !pageTitle) return null;
-  const cleanTitle = String(pageTitle).trim().split(" ").join("_");
+  const cleanTitle = replaceSubstr(String(pageTitle).trim(), " ", "_");
   const url =
     `${fandomApiUrl}?action=query&titles=${encodeURIComponent(cleanTitle)}` +
     `&prop=pageimages&piprop=original&redirects=1&format=json`;
   const data = await fetchJson(url);
   const pages = Object.values(data?.query?.pages || {});
-  for (const page of pages) {
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
     if (!page || page.missing !== undefined) continue;
     const src = page.original?.source;
     if (src && typeof src === "string" && src.startsWith("http")) {
@@ -231,7 +260,8 @@ async function resolveViaFandomWiki(entry, seriesName) {
   if (!wikiApi) return null;
 
   const titlesToTry = [entry.fandom_page, entry.display_name].filter(Boolean);
-  for (const t of titlesToTry) {
+  for (let i = 0; i < titlesToTry.length; i++) {
+    const t = titlesToTry[i];
     try {
       const hit = await fetchFandomPageImage(wikiApi, t);
       if (hit?.imageUrl) return hit;
@@ -249,11 +279,8 @@ async function fetchSeriesCoverFromAniList(seriesName) {
     return { path: cached, source: "cover_cache" };
   }
 
-  const cleanSearch = String(seriesName || "")
-    .split("/").join(" ")
-    .split("—")[0]
-    .split(":")[0]
-    .trim();
+  let cleanSearch = replaceSubstr(String(seriesName || ""), "/", " ");
+  cleanSearch = cleanSearch.split("—")[0].split(":")[0].trim();
 
   const query = `
     query ($search: String) {
@@ -264,7 +291,9 @@ async function fetchSeriesCoverFromAniList(seriesName) {
     }
   `;
 
-  for (const q of [seriesName, cleanSearch].filter(Boolean)) {
+  const queriesToTry = [seriesName, cleanSearch].filter(Boolean);
+  for (let i = 0; i < queriesToTry.length; i++) {
+    const q = queriesToTry[i];
     try {
       const data = await fetchJson(ANILIST_API_URL, {
         method: "POST",
@@ -289,12 +318,13 @@ function generateStylizedManhwaCardSvg(characterKey, entry) {
   const outPath = path.join(PLACEHOLDER_DIR, `${characterKey}.svg`);
   const displayName = (entry?.display_name || titleCaseFromKey(characterKey)).toUpperCase();
   const accent = entry?.accent_color || "#00D4FF";
-  const initials = displayName
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("");
+  const words = displayName.split(" ").filter(Boolean);
+  let initials = "";
+  for (let i = 0; i < words.length && initials.length < 2; i++) {
+    if (words[i].length > 0) {
+      initials += words[i][0];
+    }
+  }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
   <defs>
@@ -489,9 +519,10 @@ export async function resolveEpisodeAssets({
   const resolvedCharacters = {};
   for (const key of requiredKeys) {
     const dynamicMeta = scriptData.character_metadata?.[key] || {};
+    const rawDisplay = dynamicMeta.display_name || titleCaseFromKey(key);
     const entry = registry[key] || {
-      display_name: dynamicMeta.display_name || titleCaseFromKey(key),
-      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).split(" ").join("_"),
+      display_name: rawDisplay,
+      fandom_page: dynamicMeta.fandom_page || replaceSubstr(rawDisplay, " ", "_"),
       base_character_key: dynamicMeta.base_character_key || key,
       accent_color: dynamicMeta.accent_color || "#00D4FF",
       aliases: dynamicMeta.aliases || [],
