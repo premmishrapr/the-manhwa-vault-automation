@@ -1,4 +1,13 @@
-"zhang_yi": {
+{
+  "characters": {
+    "doctor_doom": {
+      "display_name": "Doctor Doom",
+      "fandom_page": "Victor_von_Doom_(Earth-616)",
+      "base_character_key": "doctor_doom",
+      "accent_color": "#10B981",
+      "aliases": ["Dr. Doom", "Victor Von Doom", "Doom", "Emperor Doom"]
+    },
+    "zhang_yi": {
       "display_name": "Zhang Yi",
       "fandom_page": "Zhang_Yi",
       "base_character_key": "zhang_yi",
@@ -26,3 +35,5 @@
       "accent_color": "#10B981",
       "aliases": ["Dokja", "Demon King of Salvation"]
     }
+  }
+}
