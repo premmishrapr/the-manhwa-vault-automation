@@ -102,13 +102,22 @@
       const canvas = document.getElementById("stage");
       const ctx = canvas.getContext("2d", { alpha: false });
 
+      const PARTICLES = Array.from({ length: 34 }, (_, i) => ({
+        xSeed: ((i * 73) % 1000) / 1000,
+        ySeed: ((i * 137) % 1000) / 1000,
+        r: 2 + (i % 4) * 1.4,
+        speedY: 28 + (i % 5) * 14,
+        driftX: 14 + (i % 4) * 8,
+        phase: i * 0.7
+      }));
+
       const state = {
         initialized: false,
         script: null,
         lines: [],
         shots: [],
         totalDuration: 38.5,
-        fps: 24,
+        fps: 60,
         palette: ARC_PALETTES.cosmic_infinity,
         coverImg: null,
         characterImages: {},
@@ -122,6 +131,11 @@
 
       function lerp(a, b, t) {
         return a + (b - a) * t;
+      }
+
+      function easeInOutCubic(t) {
+        const u = clamp(t, 0, 1);
+        return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
       }
 
       function easeOutCubic(t) {
@@ -229,6 +243,45 @@
         ctx.restore();
       }
 
+      function drawAnimeAtmosphere(px, py, panelW, panelH, timeSec, shotIdx) {
+        const pal = state.palette;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px, py, panelW, panelH);
+        ctx.clip();
+
+        // Subtle warm/cold anime lighting shift
+        const warmth = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + shotIdx);
+        const warmGlow = ctx.createRadialGradient(
+          px + panelW * 0.25,
+          py + panelH * 0.72,
+          20,
+          px + panelW * 0.35,
+          py + panelH * 0.65,
+          panelW * 0.75
+        );
+        warmGlow.addColorStop(0, `rgba(251, 146, 60, ${0.08 + warmth * 0.08})`);
+        warmGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = warmGlow;
+        ctx.fillRect(px, py, panelW, panelH);
+
+        // Smooth drifting snow / ash motes for anime depth
+        for (let i = 0; i < PARTICLES.length; i++) {
+          const p = PARTICLES[i];
+          const xBase = px + p.xSeed * panelW;
+          const x = xBase + Math.sin(timeSec * 1.5 + p.phase) * p.driftX;
+          const yRaw = ((p.ySeed * panelH + timeSec * p.speedY) % (panelH + 40)) - 20;
+          const y = py + yRaw;
+          ctx.fillStyle = i % 4 === 0 ? pal.gold : "#E0F2FE";
+          ctx.globalAlpha = 0.22 + (i % 3) * 0.08;
+          ctx.beginPath();
+          ctx.arc(x, y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
       function drawBackgroundLayer(timeSec, globalProg, shotProgress) {
         const pal = state.palette;
         const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
@@ -257,7 +310,7 @@
 
         if (state.halftonePattern) {
           ctx.save();
-          ctx.translate((timeSec * 6) % 24, (timeSec * 4) % 24);
+          ctx.translate((timeSec * 8) % 24, (timeSec * 5) % 24);
           ctx.fillStyle = state.halftonePattern;
           ctx.fillRect(-24, -24, WIDTH + 48, HEIGHT + 48);
           ctx.restore();
@@ -265,7 +318,7 @@
 
         ctx.save();
         ctx.translate(WIDTH * 0.5, 740);
-        const speedRot = timeSec * 0.03 + shotProgress * 0.05;
+        const speedRot = timeSec * 0.04 + shotProgress * 0.05;
         ctx.rotate(speedRot);
         const numRays = 42;
         for (let i = 0; i < numRays; i++) {
@@ -345,7 +398,8 @@
 
       function drawPanelCharacters(shot, shotIdx, localTime, shotDur, isRehook, globalProg, timeSec) {
         const pal = state.palette;
-        const shotProg = clamp(localTime / Math.max(0.5, shotDur), 0, 1);
+        const shotProg = easeInOutCubic(clamp(localTime / Math.max(0.5, shotDur), 0, 1));
+        const breathe = Math.sin(timeSec * 2.4 + shotIdx) * 3.5;
 
         const panelX = 56;
         const panelY = 266;
@@ -432,10 +486,10 @@
           ctx.closePath();
           ctx.clip();
 
-          const z1 = 1.08 + shotProg * 0.1 + punchZoom;
+          const z1 = 1.07 + shotProg * 0.11 + punchZoom;
           const pan1X = lerp(-18, 12, shotProg);
           if (primaryImg) {
-            drawImageCover(primaryImg, px - 40, py, panelW * 0.68, panelH, z1, pan1X, -shotProg * 14, 0.24);
+            drawImageCover(primaryImg, px - 40, py, panelW * 0.68, panelH, z1, pan1X, -shotProg * 14 + breathe * 0.4, 0.24);
           }
           ctx.restore();
 
@@ -448,10 +502,10 @@
           ctx.closePath();
           ctx.clip();
 
-          const z2 = 1.08 + shotProg * 0.1 + punchZoom;
+          const z2 = 1.07 + shotProg * 0.11 + punchZoom;
           const pan2X = lerp(18, -12, shotProg);
           if (secondaryImg) {
-            drawImageCover(secondaryImg, px + panelW * 0.36, py, panelW * 0.68, panelH, z2, pan2X, -shotProg * 14, 0.24);
+            drawImageCover(secondaryImg, px + panelW * 0.36, py, panelW * 0.68, panelH, z2, pan2X, -shotProg * 14 - breathe * 0.4, 0.24);
           }
           ctx.restore();
 
@@ -494,13 +548,13 @@
         } else {
           let zoom = 1.04 + shotProg * 0.12 + punchZoom;
           let panX = Math.sin(shotIdx * 1.7 + shotProg * 1.2) * 18;
-          let panY = -shotProg * 16;
+          let panY = -shotProg * 16 + breathe * 0.45;
 
           if (shot.preset === "comicSplash") {
-            zoom = 1.02 + easeOutCubic(shotProg) * 0.16 + punchZoom;
+            zoom = 1.02 + shotProg * 0.16 + punchZoom;
           } else if (shot.preset === "cliffhangerPanel") {
             zoom = 1.06 + shotProg * 0.18 + punchZoom;
-            panY = -shotProg * 24;
+            panY = -shotProg * 24 + breathe * 0.45;
           } else if (shot.preset === "originFlashback") {
             zoom = 1.12 - shotProg * 0.07 + punchZoom;
           }
@@ -521,6 +575,19 @@
             ctx.fillStyle = cGlow;
             ctx.fillRect(px, py, panelW, panelH);
           }
+        }
+
+        if (!isRedacted) {
+          drawAnimeAtmosphere(px, py, panelW, panelH, timeSec, shotIdx);
+        }
+
+        // Smooth shot cross-fade entry so cuts feel fluid like anime transitions
+        if (shotIdx > 0 && localTime < 0.22) {
+          const fadeAlpha = (1 - easeOutCubic(localTime / 0.22)) * 0.38;
+          ctx.fillStyle = "#04060C";
+          ctx.globalAlpha = fadeAlpha;
+          ctx.fillRect(px, py, panelW, panelH);
+          ctx.globalAlpha = 1.0;
         }
 
         if (isRedacted) {
@@ -944,7 +1011,7 @@
         state.lines = config.lines.lines || [];
         state.shots = config.script.shots || [];
         state.totalDuration = Number(config.lines.total_duration || 38.5);
-        state.fps = Number(config.lines.fps || 24);
+        state.fps = Number(config.lines.fps || 60);
 
         const themeName = config.script.arc_theme || "cosmic_infinity";
         state.palette = ARC_PALETTES[themeName] || ARC_PALETTES.cosmic_infinity;
