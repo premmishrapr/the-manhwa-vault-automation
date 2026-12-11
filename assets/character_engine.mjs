@@ -16,6 +16,7 @@ const ANILIST_API_URL = "https://graphql.anilist.co";
 const JIKAN_API_URL = "https://api.jikan.moe/v4";
 const USER_AGENT = "The-Manhwa-Vault/1.0 (https://github.com/premmishrapr/the-manhwa-vault-automation)";
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+const SLASH_CHAR = String.fromCharCode(47);
 
 const SERIES_FANDOM_WIKIS = [
   { match: /solo\s*leveling/i, api: "https://solo-leveling.fandom.com/api.php" },
@@ -35,16 +36,20 @@ function safeSlug(value) {
     out += isAlphaNum ? ch : "_";
   }
   while (out.includes("__")) {
-    out = out.replaceAll("__", "_");
+    out = out.split("__").join("_");
   }
-  out = out.replace(/^_+|_+$/g, "");
+  while (out.startsWith("_")) {
+    out = out.slice(1);
+  }
+  while (out.endsWith("_")) {
+    out = out.slice(0, -1);
+  }
   return out || "episode";
 }
 
 function titleCaseFromKey(key) {
   return String(key || "character")
-    .replaceAll("_", " ")
-    .split(" ")
+    .split("_")
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
@@ -52,11 +57,20 @@ function titleCaseFromKey(key) {
 
 function escapeXml(str) {
   return String(str || "")
-    .replaceAll("&", "&")
-    .replaceAll("<", "<")
-    .replaceAll(">", ">")
-    .replaceAll('"', """)
-    .replaceAll("'", "'");
+    .split("&").join("&")
+    .split("<").join("<")
+    .split(">").join(">")
+    .split('"').join(""")
+    .split("'").join("'");
+}
+
+function escapeRegexLiteral(str) {
+  const specials = ["\\", "^", "$", ".", "|", "?", "*", "+", "(", ")", "[", "]", "{", "}"];
+  let out = String(str || "");
+  for (const sp of specials) {
+    out = out.split(sp).join("\\" + sp);
+  }
+  return out;
 }
 
 function findExistingImagesInDir(dir, baseKey) {
@@ -72,10 +86,7 @@ function findExistingImagesInDir(dir, baseKey) {
   }
 
   const files = fs.readdirSync(dir).sort();
-  const variantPattern = new RegExp(
-    `^${baseKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}_(\\d+)\\.(png|jpe?g|webp)$`,
-    "i"
-  );
+  const variantPattern = new RegExp(`^${escapeRegexLiteral(baseKey)}_(\\d+)\\.(png|jpe?g|webp)$`, "i");
   for (const file of files) {
     if (variantPattern.test(file)) {
       const full = path.join(dir, file);
@@ -198,7 +209,7 @@ async function resolveViaJikanCharacter(displayName) {
 
 async function fetchFandomPageImage(fandomApiUrl, pageTitle) {
   if (!fandomApiUrl || !pageTitle) return null;
-  const cleanTitle = String(pageTitle).trim().replaceAll(" ", "_");
+  const cleanTitle = String(pageTitle).trim().split(" ").join("_");
   const url =
     `${fandomApiUrl}?action=query&titles=${encodeURIComponent(cleanTitle)}` +
     `&prop=pageimages&piprop=original&redirects=1&format=json`;
@@ -240,7 +251,7 @@ async function fetchSeriesCoverFromAniList(seriesName) {
   }
 
   const cleanSearch = String(seriesName || "")
-    .replaceAll("/", " ")
+    .split(SLASH_CHAR).join(" ")
     .split("—")[0]
     .split(":")[0]
     .trim();
@@ -481,7 +492,7 @@ export async function resolveEpisodeAssets({
     const dynamicMeta = scriptData.character_metadata?.[key] || {};
     const entry = registry[key] || {
       display_name: dynamicMeta.display_name || titleCaseFromKey(key),
-      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).replaceAll(" ", "_"),
+      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).split(" ").join("_"),
       base_character_key: dynamicMeta.base_character_key || key,
       accent_color: dynamicMeta.accent_color || "#00D4FF",
       aliases: dynamicMeta.aliases || [],
