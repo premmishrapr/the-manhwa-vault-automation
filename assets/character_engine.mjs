@@ -26,18 +26,25 @@ const SERIES_FANDOM_WIKIS = [
   { match: /chainsaw\s*man/i, api: "https://chainsaw-man.fandom.com/api.php" },
 ];
 
-function slugify(value) {
-  return (
-    String(value || "episode")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "") || "episode"
-  );
+function safeSlug(value) {
+  const raw = String(value || "episode").toLowerCase();
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const isAlphaNum = (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9");
+    out += isAlphaNum ? ch : "_";
+  }
+  while (out.includes("__")) {
+    out = out.replaceAll("__", "_");
+  }
+  out = out.replace(/^_+|_+$/g, "");
+  return out || "episode";
 }
 
 function titleCaseFromKey(key) {
   return String(key || "character")
-    .split("_")
+    .replaceAll("_", " ")
+    .split(" ")
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
@@ -45,11 +52,11 @@ function titleCaseFromKey(key) {
 
 function escapeXml(str) {
   return String(str || "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """)
-    .replace(/'/g, "'");
+    .replaceAll("&", "&")
+    .replaceAll("<", "<")
+    .replaceAll(">", ">")
+    .replaceAll('"', """)
+    .replaceAll("'", "'");
 }
 
 function findExistingImagesInDir(dir, baseKey) {
@@ -191,7 +198,7 @@ async function resolveViaJikanCharacter(displayName) {
 
 async function fetchFandomPageImage(fandomApiUrl, pageTitle) {
   if (!fandomApiUrl || !pageTitle) return null;
-  const cleanTitle = String(pageTitle).trim().replace(/\s+/g, "_");
+  const cleanTitle = String(pageTitle).trim().replaceAll(" ", "_");
   const url =
     `${fandomApiUrl}?action=query&titles=${encodeURIComponent(cleanTitle)}` +
     `&prop=pageimages&piprop=original&redirects=1&format=json`;
@@ -226,14 +233,14 @@ async function resolveViaFandomWiki(entry, seriesName) {
 }
 
 async function fetchSeriesCoverFromAniList(seriesName) {
-  const slug = slugify(seriesName);
+  const slug = safeSlug(seriesName);
   const cached = findCachedFile(COVER_CACHE_DIR, slug);
   if (cached) {
     return { path: cached, source: "cover_cache" };
   }
 
   const cleanSearch = String(seriesName || "")
-    .replace(/\//g, " ")
+    .replaceAll("/", " ")
     .split("—")[0]
     .split(":")[0]
     .trim();
@@ -273,7 +280,7 @@ function generateStylizedManhwaCardSvg(characterKey, entry) {
   const displayName = (entry?.display_name || titleCaseFromKey(characterKey)).toUpperCase();
   const accent = entry?.accent_color || "#00D4FF";
   const initials = displayName
-    .split(/\s+/)
+    .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((w) => w[0])
@@ -327,7 +334,7 @@ function generateStylizedManhwaCardSvg(characterKey, entry) {
 
 function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#00D4FF") {
   fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
-  const slug = slugify(`${seriesName}_${year || ""}`);
+  const slug = safeSlug(`${seriesName}_${year || ""}`);
   const outPath = path.join(PLACEHOLDER_DIR, `cover_${slug}.svg`);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
   <defs>
@@ -474,7 +481,7 @@ export async function resolveEpisodeAssets({
     const dynamicMeta = scriptData.character_metadata?.[key] || {};
     const entry = registry[key] || {
       display_name: dynamicMeta.display_name || titleCaseFromKey(key),
-      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).replace(/\s+/g, "_"),
+      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).replaceAll(" ", "_"),
       base_character_key: dynamicMeta.base_character_key || key,
       accent_color: dynamicMeta.accent_color || "#00D4FF",
       aliases: dynamicMeta.aliases || [],
