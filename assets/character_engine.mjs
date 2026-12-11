@@ -10,15 +10,21 @@ const REGISTRY_PATH = path.join(ROOT_DIR, "assets", "character_registry.json");
 const LOCAL_VAULT_DIR = path.join(ROOT_DIR, "assets", "characters");
 const CHAR_CACHE_DIR = path.join(ROOT_DIR, "cache", "characters");
 const COVER_CACHE_DIR = path.join(ROOT_DIR, "cache", "covers");
-const SUPERHERO_API_CACHE = path.join(ROOT_DIR, "cache", "superhero_api_all.json");
 const PLACEHOLDER_DIR = path.join(ROOT_DIR, "cache", "placeholders");
 
-const FANDOM_API_URL = "https://marvel.fandom.com/api.php";
-const SUPERHERO_API_URL = "https://akabab.github.io/superhero-api/api/all.json";
-const USER_AGENT = "Earth-616-Explained/1.0 (https://github.com/earth-616-explained-cloud)";
+const ANILIST_API_URL = "https://graphql.anilist.co";
+const JIKAN_API_URL = "https://api.jikan.moe/v4";
+const USER_AGENT = "The-Manhwa-Vault/1.0 (https://github.com/premmishrapr/the-manhwa-vault-automation)";
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
-let memorySuperheroDb = null;
+const SERIES_FANDOM_WIKIS = [
+  { match: /solo\s*leveling/i, api: "https://solo-leveling.fandom.com/api.php" },
+  { match: /jujutsu\s*kaisen/i, api: "https://jujutsu-kaisen.fandom.com/api.php" },
+  { match: /omniscient\s*reader/i, api: "https://omniscient-readers-viewpoint.fandom.com/api.php" },
+  { match: /berserk/i, api: "https://berserk.fandom.com/api.php" },
+  { match: /tower\s*of\s*god/i, api: "https://towerofgod.fandom.com/api.php" },
+  { match: /chainsaw\s*man/i, api: "https://chainsaw-man.fandom.com/api.php" },
+];
 
 function slugify(value) {
   return (
@@ -27,13 +33,6 @@ function slugify(value) {
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "") || "episode"
   );
-}
-
-function normalizeToken(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
 }
 
 function titleCaseFromKey(key) {
@@ -46,11 +45,11 @@ function titleCaseFromKey(key) {
 
 function escapeXml(str) {
   return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
+    .replace(/'/g, "'");
 }
 
 function findExistingImagesInDir(dir, baseKey) {
@@ -93,11 +92,13 @@ function findCachedFile(dir, slug) {
   return null;
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, options = {}) {
   const res = await fetch(url, {
+    ...options,
     headers: {
       "User-Agent": USER_AGENT,
       Accept: "application/json",
+      ...(options.headers || {}),
     },
   });
   if (!res.ok) {
@@ -112,7 +113,6 @@ function detectImageExtension(contentType, buf, url) {
   if (ct.includes("webp")) return ".webp";
   if (ct.includes("jpeg") || ct.includes("jpg")) return ".jpg";
 
-  // Check magic bytes
   if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
     return ".png";
   }
@@ -153,11 +153,47 @@ async function downloadImageToFile(imageUrl, targetDir, baseName) {
   return outPath;
 }
 
-async function fetchFandomPageImage(pageTitle) {
-  if (!pageTitle) return null;
+async function resolveViaAniListCharacter(displayName) {
+  const query = `
+    query ($search: String) {
+      Character(search: $search) {
+        id
+        name { full }
+        image { large medium }
+      }
+    }
+  `;
+  const data = await fetchJson(ANILIST_API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { search: displayName } }),
+  });
+  const char = data?.data?.Character;
+  const imgUrl = char?.image?.large || char?.image?.medium;
+  if (imgUrl && !imgUrl.includes("default.jpg")) {
+    return { imageUrl: imgUrl, matchedName: char?.name?.full || displayName };
+  }
+  return null;
+}
+
+async function resolveViaJikanCharacter(displayName) {
+  const url = `${JIKAN_API_URL}/characters?q=${encodeURIComponent(displayName)}&limit=3`;
+  const data = await fetchJson(url);
+  const items = Array.isArray(data?.data) ? data.data : [];
+  for (const item of items) {
+    const imgUrl = item?.images?.jpg?.image_url || item?.images?.webp?.image_url;
+    if (imgUrl && !imgUrl.includes("questionmark")) {
+      return { imageUrl: imgUrl, matchedName: item?.name || displayName };
+    }
+  }
+  return null;
+}
+
+async function fetchFandomPageImage(fandomApiUrl, pageTitle) {
+  if (!fandomApiUrl || !pageTitle) return null;
   const cleanTitle = String(pageTitle).trim().replace(/\s+/g, "_");
   const url =
-    `${FANDOM_API_URL}?action=query&titles=${encodeURIComponent(cleanTitle)}` +
+    `${fandomApiUrl}?action=query&titles=${encodeURIComponent(cleanTitle)}` +
     `&prop=pageimages&piprop=original&redirects=1&format=json`;
   const data = await fetchJson(url);
   const pages = Object.values(data?.query?.pages || {});
@@ -165,204 +201,76 @@ async function fetchFandomPageImage(pageTitle) {
     if (!page || page.missing !== undefined) continue;
     const src = page.original?.source;
     if (src && typeof src === "string" && src.startsWith("http")) {
-      return {
-        pageTitle: page.title || cleanTitle,
-        imageUrl: src,
-        width: page.original?.width || null,
-        height: page.original?.height || null,
-      };
+      return { pageTitle: page.title || cleanTitle, imageUrl: src };
     }
   }
   return null;
 }
 
-async function searchFandomCharacterPage(displayName) {
-  const query = `${displayName} Earth-616`;
-  const url =
-    `${FANDOM_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(query)}` +
-    `&srlimit=6&format=json`;
-  const data = await fetchJson(url);
-  const results = Array.isArray(data?.query?.search) ? data.query.search : [];
-  if (results.length === 0) return null;
+async function resolveViaFandomWiki(entry, seriesName) {
+  const wikiApi =
+    entry.fandom_wiki ||
+    SERIES_FANDOM_WIKIS.find((w) => w.match.test(String(seriesName || "")))?.api;
+  if (!wikiApi) return null;
 
-  const filtered = results.filter((r) => {
-    const t = String(r.title || "");
-    return !/\/(Gallery|Quotes|Appearances|Images|History)|Disambiguation/i.test(t);
-  });
-  const ranked = [...filtered].sort((a, b) => {
-    const a616 = /\(Earth-616\)/i.test(a.title) ? 10 : 0;
-    const b616 = /\(Earth-616\)/i.test(b.title) ? 10 : 0;
-    const aExact = normalizeToken(a.title).includes(normalizeToken(displayName)) ? 5 : 0;
-    const bExact = normalizeToken(b.title).includes(normalizeToken(displayName)) ? 5 : 0;
-    return b616 + bExact - (a616 + aExact);
-  });
-
-  for (const hit of ranked.slice(0, 4)) {
-    const found = await fetchFandomPageImage(hit.title);
-    if (found?.imageUrl) return found;
-  }
-  return null;
-}
-
-async function resolveViaMarvelFandom(entry) {
-  // 1. Exact fandom_page title lookup
-  if (entry.fandom_page) {
+  const titlesToTry = [entry.fandom_page, entry.display_name].filter(Boolean);
+  for (const t of titlesToTry) {
     try {
-      const exact = await fetchFandomPageImage(entry.fandom_page);
-      if (exact?.imageUrl) {
-        return { ...exact, method: "fandom_exact_page" };
-      }
-    } catch (err) {
-      console.warn(`[character_engine] Marvel Fandom exact page warning (${entry.fandom_page}): ${err.message}`);
-    }
-  }
-
-  // 2. Canonical Earth-616 search fallback on marvel.fandom.com/api.php
-  try {
-    const searched = await searchFandomCharacterPage(entry.display_name);
-    if (searched?.imageUrl) {
-      return { ...searched, method: "fandom_search_616" };
-    }
-  } catch (err) {
-    console.warn(`[character_engine] Marvel Fandom search warning (${entry.display_name}): ${err.message}`);
-  }
-
-  return null;
-}
-
-async function loadSuperheroApiDatabase() {
-  if (memorySuperheroDb) return memorySuperheroDb;
-
-  if (fs.existsSync(SUPERHERO_API_CACHE) && fs.statSync(SUPERHERO_API_CACHE).size > 10000) {
-    try {
-      const cached = JSON.parse(fs.readFileSync(SUPERHERO_API_CACHE, "utf-8"));
-      if (Array.isArray(cached) && cached.length > 0) {
-        memorySuperheroDb = cached;
-        return memorySuperheroDb;
-      }
+      const hit = await fetchFandomPageImage(wikiApi, t);
+      if (hit?.imageUrl) return hit;
     } catch {
-      // Re-fetch if cache corrupted
+      // Try next title
     }
   }
-
-  const data = await fetchJson(SUPERHERO_API_URL);
-  if (!Array.isArray(data)) {
-    throw new Error("Superhero API returned unexpected non-array payload");
-  }
-  fs.mkdirSync(path.dirname(SUPERHERO_API_CACHE), { recursive: true });
-  fs.writeFileSync(SUPERHERO_API_CACHE, JSON.stringify(data), "utf-8");
-  memorySuperheroDb = data;
-  return memorySuperheroDb;
+  return null;
 }
 
-async function resolveViaSuperheroApi(entry) {
-  const db = await loadSuperheroApiDatabase();
-  const marvelChars = db.filter((item) =>
-    String(item?.biography?.publisher || "")
-      .toLowerCase()
-      .includes("marvel")
-  );
-
-  const candidates = new Set(
-    [entry.display_name, ...(entry.aliases || [])]
-      .map((s) => normalizeToken(s))
-      .filter(Boolean)
-  );
-
-  let best = null;
-  let bestScore = 0;
-
-  for (const item of marvelChars) {
-    const imgUrl = item?.images?.lg || item?.images?.md;
-    if (!imgUrl) continue;
-
-    const itemName = normalizeToken(item.name);
-    const fullName = normalizeToken(item.biography?.fullName);
-    const itemAliases = (Array.isArray(item.biography?.aliases) ? item.biography.aliases : []).map((a) =>
-      normalizeToken(a)
-    );
-
-    let score = 0;
-    if (candidates.has(itemName)) score = 100;
-    else if (fullName && candidates.has(fullName)) score = 80;
-    else if (itemAliases.some((a) => candidates.has(a))) score = 60;
-
-    if (score > bestScore) {
-      bestScore = score;
-      best = { item, imageUrl: imgUrl };
-    }
-  }
-
-  return best;
-}
-
-async function fetchSeriesCoverFromFandom(seriesName, partNumber) {
-  const slug = slugify(`${seriesName}_${partNumber || 1}`);
+async function fetchSeriesCoverFromAniList(seriesName) {
+  const slug = slugify(seriesName);
   const cached = findCachedFile(COVER_CACHE_DIR, slug);
   if (cached) {
     return { path: cached, source: "cover_cache" };
   }
 
-  const underscoreSeries = String(seriesName || "").trim().replace(/\s+/g, "_");
-  const candidateTitles = [
-    `${underscoreSeries}_Vol_1_${partNumber || 1}`,
-    `${underscoreSeries}_Vol_1`,
-    underscoreSeries,
-  ];
+  const cleanSearch = String(seriesName || "")
+    .split("—")[0]
+    .split(":")[0]
+    .trim();
 
-  for (const title of candidateTitles) {
-    try {
-      const hit = await fetchFandomPageImage(title);
-      if (hit?.imageUrl) {
-        const downloaded = await downloadImageToFile(hit.imageUrl, COVER_CACHE_DIR, slug);
-        return { path: downloaded, source: "fandom_cover_direct", pageTitle: hit.pageTitle };
+  const query = `
+    query ($search: String) {
+      Media(search: $search, sort: POPULARITY_DESC) {
+        title { english romaji }
+        coverImage { extraLarge large }
       }
-    } catch {
-      // Try next title candidate
     }
-  }
+  `;
 
-  const searchQueries = [
-    `${seriesName} Vol 1 ${partNumber || 1}`,
-    `${seriesName} Vol 1`,
-    `${seriesName} comic`,
-  ];
-
-  for (const q of searchQueries) {
+  for (const q of [seriesName, cleanSearch].filter(Boolean)) {
     try {
-      const url =
-        `${FANDOM_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(q)}` +
-        `&srlimit=8&format=json`;
-      const data = await fetchJson(url);
-      const results = Array.isArray(data?.query?.search) ? data.query.search : [];
-      const filtered = results.filter(
-        (r) => !/\/(Gallery|Quotes|Appearances)|Disambiguation/i.test(String(r.title || ""))
-      );
-      filtered.sort((a, b) => {
-        const aVol = /Vol[_\s]\d+/i.test(a.title) ? 10 : 0;
-        const bVol = /Vol[_\s]\d+/i.test(b.title) ? 10 : 0;
-        return bVol - aVol;
+      const data = await fetchJson(ANILIST_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables: { search: q } }),
       });
-      for (const hit of filtered.slice(0, 4)) {
-        const imgHit = await fetchFandomPageImage(hit.title);
-        if (imgHit?.imageUrl) {
-          const downloaded = await downloadImageToFile(imgHit.imageUrl, COVER_CACHE_DIR, slug);
-          return { path: downloaded, source: "fandom_cover_search", pageTitle: imgHit.pageTitle };
-        }
+      const imgUrl = data?.data?.Media?.coverImage?.extraLarge || data?.data?.Media?.coverImage?.large;
+      if (imgUrl) {
+        const downloaded = await downloadImageToFile(imgUrl, COVER_CACHE_DIR, slug);
+        return { path: downloaded, source: "anilist_series_cover" };
       }
     } catch (err) {
-      console.warn(`[character_engine] Cover search warning (${q}): ${err.message}`);
+      console.warn(`[character_engine] AniList cover lookup warning (${q}): ${err.message}`);
     }
   }
 
   return null;
 }
 
-function generateCharacterPlaceholderSvg(characterKey, entry) {
+function generateStylizedManhwaCardSvg(characterKey, entry) {
   fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
   const outPath = path.join(PLACEHOLDER_DIR, `${characterKey}.svg`);
   const displayName = (entry?.display_name || titleCaseFromKey(characterKey)).toUpperCase();
-  const accent = entry?.accent_color || "#EF4444";
+  const accent = entry?.accent_color || "#00D4FF";
   const initials = displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -373,23 +281,23 @@ function generateCharacterPlaceholderSvg(characterKey, entry) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#090D16"/>
-      <stop offset="55%" stop-color="#111827"/>
-      <stop offset="100%" stop-color="#05070B"/>
+      <stop offset="0%" stop-color="#050811"/>
+      <stop offset="55%" stop-color="#0B1324"/>
+      <stop offset="100%" stop-color="#03050A"/>
     </linearGradient>
-    <radialGradient id="aura" cx="50%" cy="42%" r="52%">
-      <stop offset="0%" stop-color="${accent}" stop-opacity="0.55"/>
-      <stop offset="70%" stop-color="${accent}" stop-opacity="0.10"/>
+    <radialGradient id="aura" cx="50%" cy="42%" r="54%">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.58"/>
+      <stop offset="68%" stop-color="${accent}" stop-opacity="0.12"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
-    <pattern id="benday" width="22" height="22" patternUnits="userSpaceOnUse">
-      <circle cx="11" cy="11" r="3.4" fill="${accent}" fill-opacity="0.16"/>
+    <pattern id="halftone" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="2.8" fill="${accent}" fill-opacity="0.14"/>
     </pattern>
   </defs>
   <rect width="900" height="1200" fill="url(#bg)"/>
-  <rect width="900" height="1200" fill="url(#benday)"/>
+  <rect width="900" height="1200" fill="url(#halftone)"/>
   <rect width="900" height="1200" fill="url(#aura)"/>
-  <g stroke="${accent}" stroke-opacity="0.24" stroke-width="5">
+  <g stroke="${accent}" stroke-opacity="0.28" stroke-width="4">
     <line x1="450" y1="470" x2="40" y2="80"/>
     <line x1="450" y1="470" x2="860" y2="80"/>
     <line x1="450" y1="470" x2="20" y2="480"/>
@@ -397,64 +305,56 @@ function generateCharacterPlaceholderSvg(characterKey, entry) {
     <line x1="450" y1="470" x2="90" y2="960"/>
     <line x1="450" y1="470" x2="810" y2="960"/>
   </g>
-  <g transform="translate(450 510)">
-    <polygon points="0,-290 210,-160 250,180 0,300 -250,180 -210,-160" fill="#0B1220" stroke="${accent}" stroke-width="8"/>
-    <path d="M -210 340 C -205 140, -135 55, 0 55 C 135 55, 205 140, 210 340 Z" fill="#172033" stroke="#000000" stroke-width="10"/>
-    <ellipse cx="0" cy="-65" rx="95" ry="120" fill="#1E293B" stroke="#000000" stroke-width="10"/>
+  <g transform="translate(450 500)">
+    <polygon points="0,-290 210,-160 250,180 0,300 -250,180 -210,-160" fill="#070D19" stroke="${accent}" stroke-width="7"/>
+    <path d="M -210 340 C -205 140, -135 55, 0 55 C 135 55, 205 140, 210 340 Z" fill="#111C30" stroke="#000000" stroke-width="9"/>
+    <ellipse cx="0" cy="-65" rx="95" ry="120" fill="#17243D" stroke="#000000" stroke-width="9"/>
     <polygon points="-58,-75 -14,-56 -48,-40" fill="${accent}"/>
     <polygon points="58,-75 14,-56 48,-40" fill="${accent}"/>
     <circle cx="0" cy="145" r="76" fill="${accent}" stroke="#000000" stroke-width="8"/>
-    <text x="0" y="168" font-family="Impact, Arial Black, sans-serif" font-size="68" font-weight="900" fill="#090D16" text-anchor="middle">${escapeXml(initials)}</text>
+    <text x="0" y="168" font-family="Impact, Arial Black, sans-serif" font-size="68" font-weight="900" fill="#050811" text-anchor="middle">${escapeXml(initials)}</text>
   </g>
-  <rect x="64" y="54" width="772" height="68" rx="8" fill="#FACC15" stroke="#000000" stroke-width="7"/>
-  <text x="450" y="101" font-family="Impact, Arial Black, sans-serif" font-size="33" font-weight="900" fill="#090D16" text-anchor="middle" letter-spacing="2">EARTH-616 • OFFLINE TEST CARD</text>
-  <rect x="52" y="965" width="796" height="170" rx="10" fill="#090D16" stroke="#000000" stroke-width="10"/>
-  <rect x="64" y="977" width="772" height="146" rx="6" fill="#111827" stroke="${accent}" stroke-width="5"/>
-  <text x="450" y="1055" font-family="Impact, Arial Black, sans-serif" font-size="56" font-weight="900" fill="#FFFFFF" text-anchor="middle" letter-spacing="2">${escapeXml(displayName)}</text>
-  <text x="450" y="1102" font-family="Arial Black, sans-serif" font-size="23" font-weight="700" fill="${accent}" text-anchor="middle" letter-spacing="3">CANONICAL KEY: ${escapeXml(characterKey.toUpperCase())}</text>
+  <rect x="52" y="965" width="796" height="160" rx="10" fill="#050811" stroke="#000000" stroke-width="10"/>
+  <rect x="64" y="977" width="772" height="136" rx="6" fill="#0B1324" stroke="${accent}" stroke-width="5"/>
+  <text x="450" y="1055" font-family="Impact, Arial Black, sans-serif" font-size="52" font-weight="900" fill="#FFFFFF" text-anchor="middle" letter-spacing="2">${escapeXml(displayName)}</text>
+  <text x="450" y="1096" font-family="Arial Black, sans-serif" font-size="22" font-weight="700" fill="${accent}" text-anchor="middle" letter-spacing="3">THE MANHWA VAULT ARCHIVE</text>
 </svg>`;
 
   fs.writeFileSync(outPath, svg, "utf-8");
   return outPath;
 }
 
-function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#10B981") {
+function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#00D4FF") {
   fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
   const slug = slugify(`${seriesName}_${year || ""}`);
   const outPath = path.join(PLACEHOLDER_DIR, `cover_${slug}.svg`);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
   <defs>
     <linearGradient id="cbg" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0%" stop-color="#040810"/>
-      <stop offset="50%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#03050A"/>
+      <stop offset="0%" stop-color="#03060E"/>
+      <stop offset="50%" stop-color="#0A1428"/>
+      <stop offset="100%" stop-color="#020409"/>
     </linearGradient>
     <radialGradient id="cglow" cx="50%" cy="38%" r="55%">
       <stop offset="0%" stop-color="${accent}" stop-opacity="0.45"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
     <pattern id="cbenday" width="28" height="28" patternUnits="userSpaceOnUse">
-      <circle cx="14" cy="14" r="4" fill="${accent}" fill-opacity="0.14"/>
+      <circle cx="14" cy="14" r="3.5" fill="${accent}" fill-opacity="0.14"/>
     </pattern>
   </defs>
   <rect width="1080" height="1920" fill="url(#cbg)"/>
   <rect width="1080" height="1920" fill="url(#cbenday)"/>
   <rect width="1080" height="1920" fill="url(#cglow)"/>
-  <g stroke="${accent}" stroke-opacity="0.2" stroke-width="6">
-    <line x1="540" y1="740" x2="0" y2="0"/>
-    <line x1="540" y1="740" x2="1080" y2="0"/>
-    <line x1="540" y1="740" x2="0" y2="1480"/>
-    <line x1="540" y1="740" x2="1080" y2="1480"/>
-  </g>
   <rect x="60" y="180" width="960" height="1560" fill="none" stroke="${accent}" stroke-opacity="0.25" stroke-width="8"/>
-  <text x="540" y="960" font-family="Impact, Arial Black, sans-serif" font-size="78" fill="#FFFFFF" fill-opacity="0.10" text-anchor="middle">${escapeXml((seriesName || "EARTH-616").toUpperCase())}</text>
-  <text x="540" y="1030" font-family="Arial Black, sans-serif" font-size="32" fill="${accent}" fill-opacity="0.25" text-anchor="middle">${escapeXml((issueTag || "").toUpperCase())}</text>
+  <text x="540" y="960" font-family="Impact, Arial Black, sans-serif" font-size="68" fill="#FFFFFF" fill-opacity="0.10" text-anchor="middle">${escapeXml((seriesName || "THE MANHWA VAULT").toUpperCase())}</text>
+  <text x="540" y="1030" font-family="Arial Black, sans-serif" font-size="30" fill="${accent}" fill-opacity="0.25" text-anchor="middle">${escapeXml((issueTag || "").toUpperCase())}</text>
 </svg>`;
   fs.writeFileSync(outPath, svg, "utf-8");
   return outPath;
 }
 
-export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder) {
+export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder, seriesName = "") {
   // Layer 1: Local Custom Art Vault (assets/characters/<character_key>.(png|jpg|jpeg|webp))
   const localImages = findExistingImagesInDir(LOCAL_VAULT_DIR, characterKey);
   if (localImages.length > 0) {
@@ -481,125 +381,73 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     };
   }
 
-  // Layer 2: Marvel Database MediaWiki API (marvel.fandom.com/api.php)
-  const fandomHit = await resolveViaMarvelFandom(entry);
-  if (fandomHit?.imageUrl) {
-    const downloaded = await downloadImageToFile(fandomHit.imageUrl, CHAR_CACHE_DIR, characterKey);
-    return {
-      character_key: characterKey,
-      display_name: entry.display_name,
-      accent_color: entry.accent_color,
-      source_layer: `layer2_marvel_fandom_${fandomHit.method}`,
-      fandom_page: fandomHit.pageTitle,
-      primary_path: downloaded,
-      variant_paths: [downloaded],
-    };
-  }
-
-  // Try canonical base_character_key on Layer 1 / cache / Layer 2 before Layer 3 fallback
-  const baseKey = entry.base_character_key;
-  if (baseKey && baseKey !== characterKey) {
-    const baseLocal = findExistingImagesInDir(LOCAL_VAULT_DIR, baseKey);
-    if (baseLocal.length > 0) {
-      return {
-        character_key: characterKey,
-        display_name: entry.display_name,
-        accent_color: entry.accent_color,
-        source_layer: "layer1_local_vault_base",
-        base_character_key: baseKey,
-        primary_path: baseLocal[0],
-        variant_paths: baseLocal,
-      };
-    }
-
-    const baseCached = findCachedFile(CHAR_CACHE_DIR, baseKey);
-    if (baseCached) {
-      return {
-        character_key: characterKey,
-        display_name: entry.display_name,
-        accent_color: entry.accent_color,
-        source_layer: "layer2_cache_base",
-        base_character_key: baseKey,
-        primary_path: baseCached,
-        variant_paths: [baseCached],
-      };
-    }
-
-    const baseEntry = registry[baseKey] || {
-      display_name: titleCaseFromKey(baseKey),
-      fandom_page: `${titleCaseFromKey(baseKey).replace(/\s+/g, "_")}_(Earth-616)`,
-      aliases: [],
-    };
-    const baseFandomHit = await resolveViaMarvelFandom(baseEntry);
-    if (baseFandomHit?.imageUrl) {
-      const downloaded = await downloadImageToFile(baseFandomHit.imageUrl, CHAR_CACHE_DIR, baseKey);
-      return {
-        character_key: characterKey,
-        display_name: entry.display_name,
-        accent_color: entry.accent_color,
-        source_layer: `layer2_marvel_fandom_base_${baseFandomHit.method}`,
-        base_character_key: baseKey,
-        fandom_page: baseFandomHit.pageTitle,
-        primary_path: downloaded,
-        variant_paths: [downloaded],
-      };
-    }
-  }
-
-  // Layer 3: Free open Superhero API JSON (Marvel publisher + character name match)
+  // Layer 2A: Series-specific Fandom Wiki
   try {
-    const shHit = await resolveViaSuperheroApi(entry);
-    if (shHit?.imageUrl) {
-      const downloaded = await downloadImageToFile(shHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+    const fandomHit = await resolveViaFandomWiki(entry, seriesName);
+    if (fandomHit?.imageUrl) {
+      const downloaded = await downloadImageToFile(fandomHit.imageUrl, CHAR_CACHE_DIR, characterKey);
       return {
         character_key: characterKey,
         display_name: entry.display_name,
         accent_color: entry.accent_color,
-        source_layer: "layer3_superhero_api",
-        superhero_api_id: shHit.item.id,
-        superhero_api_name: shHit.item.name,
+        source_layer: "layer2_fandom_wiki",
+        fandom_page: fandomHit.pageTitle,
         primary_path: downloaded,
         variant_paths: [downloaded],
       };
-    }
-    if (baseKey && baseKey !== characterKey && registry[baseKey]) {
-      const shBaseHit = await resolveViaSuperheroApi(registry[baseKey]);
-      if (shBaseHit?.imageUrl) {
-        const downloaded = await downloadImageToFile(shBaseHit.imageUrl, CHAR_CACHE_DIR, baseKey);
-        return {
-          character_key: characterKey,
-          display_name: entry.display_name,
-          accent_color: entry.accent_color,
-          source_layer: "layer3_superhero_api_base",
-          base_character_key: baseKey,
-          superhero_api_id: shBaseHit.item.id,
-          superhero_api_name: shBaseHit.item.name,
-          primary_path: downloaded,
-          variant_paths: [downloaded],
-        };
-      }
     }
   } catch (err) {
-    console.warn(`[character_engine] Superhero API fallback warning (${characterKey}): ${err.message}`);
+    console.warn(`[character_engine] Fandom wiki warning (${entry.display_name}): ${err.message}`);
   }
 
-  // Offline smoke test guard (never used in production unless --allow-placeholder is explicitly passed)
-  if (allowPlaceholder) {
-    const placeholderPath = generateCharacterPlaceholderSvg(characterKey, entry);
-    return {
-      character_key: characterKey,
-      display_name: entry.display_name,
-      accent_color: entry.accent_color,
-      source_layer: "offline_test_placeholder",
-      primary_path: placeholderPath,
-      variant_paths: [placeholderPath],
-    };
+  // Layer 2B: AniList GraphQL API (covers Anime, Manga, Manhwa, Manhua)
+  try {
+    const aniHit = await resolveViaAniListCharacter(entry.display_name);
+    if (aniHit?.imageUrl) {
+      const downloaded = await downloadImageToFile(aniHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+      return {
+        character_key: characterKey,
+        display_name: entry.display_name,
+        accent_color: entry.accent_color,
+        source_layer: "layer2_anilist_api",
+        matched_name: aniHit.matchedName,
+        primary_path: downloaded,
+        variant_paths: [downloaded],
+      };
+    }
+  } catch (err) {
+    console.warn(`[character_engine] AniList API warning (${entry.display_name}): ${err.message}`);
   }
 
-  throw new Error(
-    `Cannot resolve authentic Marvel artwork for "${characterKey}" (${entry.display_name}) from Layer 1 (local), ` +
-      `Layer 2 (marvel.fandom.com), or Layer 3 (Superhero API). Add local art at assets/characters/${characterKey}.png.`
-  );
+  // Layer 2C: Jikan / MyAnimeList API
+  try {
+    const jikanHit = await resolveViaJikanCharacter(entry.display_name);
+    if (jikanHit?.imageUrl) {
+      const downloaded = await downloadImageToFile(jikanHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+      return {
+        character_key: characterKey,
+        display_name: entry.display_name,
+        accent_color: entry.accent_color,
+        source_layer: "layer2_jikan_mal",
+        matched_name: jikanHit.matchedName,
+        primary_path: downloaded,
+        variant_paths: [downloaded],
+      };
+    }
+  } catch (err) {
+    console.warn(`[character_engine] Jikan API warning (${entry.display_name}): ${err.message}`);
+  }
+
+  // Layer 3: Stylized Dark Manhwa Card Fallback (ensures niche/group characters like "Greedy Neighbors" never crash the pipeline)
+  const cardPath = generateStylizedManhwaCardSvg(characterKey, entry);
+  return {
+    character_key: characterKey,
+    display_name: entry.display_name,
+    accent_color: entry.accent_color,
+    source_layer: allowPlaceholder ? "offline_test_placeholder" : "layer3_manhwa_stylized_card",
+    primary_path: cardPath,
+    variant_paths: [cardPath],
+  };
 }
 
 export async function resolveEpisodeAssets({
@@ -607,12 +455,13 @@ export async function resolveEpisodeAssets({
   outManifestPath = path.join(ROOT_DIR, "data", "assets_manifest.json"),
   allowPlaceholder = false,
 }) {
-  if (!fs.existsSync(REGISTRY_PATH)) {
-    throw new Error(`Character registry not found at ${REGISTRY_PATH}`);
+  let registry = {};
+  if (fs.existsSync(REGISTRY_PATH)) {
+    const registryRaw = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
+    registry = registryRaw.characters || {};
   }
-  const registryRaw = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
-  const registry = registryRaw.characters || {};
 
+  const seriesName = scriptData.series_name || scriptData.seriesName || "The Manhwa Vault";
   const requiredKeys = new Set();
   for (const k of scriptData.allowed_character_keys || []) {
     if (k) requiredKeys.add(String(k));
@@ -630,30 +479,29 @@ export async function resolveEpisodeAssets({
     const dynamicMeta = scriptData.character_metadata?.[key] || {};
     const entry = registry[key] || {
       display_name: dynamicMeta.display_name || titleCaseFromKey(key),
-      fandom_page: dynamicMeta.fandom_page || `${(dynamicMeta.display_name || titleCaseFromKey(key)).replace(/\s+/g, "_")}_(Earth-616)`,
+      fandom_page: dynamicMeta.fandom_page || (dynamicMeta.display_name || titleCaseFromKey(key)).replace(/\s+/g, "_"),
       base_character_key: dynamicMeta.base_character_key || key,
-      accent_color: dynamicMeta.accent_color || "#EF4444",
+      accent_color: dynamicMeta.accent_color || "#00D4FF",
       aliases: dynamicMeta.aliases || [],
     };
-    resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder);
+    resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder, seriesName);
   }
 
-  // Fetch Comic Series Cover from marvel.fandom.com/api.php for Layer 1 parallax backdrop
-  const seriesName = scriptData.series_name || scriptData.seriesName || "Marvel Comics";
   const year = scriptData.year || "";
-  const partNumber = scriptData.part_number || 1;
-  const issueTag = scriptData.shots?.[0]?.issue_tag || `${seriesName.toUpperCase()} • ${year || "EARTH-616"}`;
+  const issueTag = scriptData.shots?.[0]?.issue_tag || `${seriesName.toUpperCase()} • ${year || "MANHWA VAULT"}`;
 
   let coverInfo = null;
-  try {
-    coverInfo = await fetchSeriesCoverFromFandom(seriesName, partNumber);
-  } catch (err) {
-    console.warn(`[character_engine] Marvel Fandom cover lookup warning: ${err.message}`);
+  if (!allowPlaceholder) {
+    try {
+      coverInfo = await fetchSeriesCoverFromAniList(seriesName);
+    } catch (err) {
+      console.warn(`[character_engine] Cover lookup warning: ${err.message}`);
+    }
   }
 
   if (!coverInfo) {
     const leadKey = scriptData.lead_character_key || Array.from(requiredKeys)[0];
-    const leadAccent = resolvedCharacters[leadKey]?.accent_color || "#10B981";
+    const leadAccent = resolvedCharacters[leadKey]?.accent_color || "#00D4FF";
     const fallbackCover = generateCoverPlaceholderSvg(seriesName, year, issueTag, leadAccent);
     coverInfo = { path: fallbackCover, source: "themed_backdrop_fallback" };
   }
@@ -702,11 +550,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
     if (args.testCharacter) {
       const registryRaw = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
       const registry = registryRaw.characters || {};
-      const entry = registry[args.testCharacter];
-      if (!entry) {
-        console.error(`[character_engine] Unknown registry key: ${args.testCharacter}`);
-        process.exit(1);
-      }
+      const entry = registry[args.testCharacter] || {
+        display_name: titleCaseFromKey(args.testCharacter),
+        accent_color: "#00D4FF",
+      };
       const res = await resolveSingleCharacter(args.testCharacter, entry, registry, args.allowPlaceholder);
       console.log(JSON.stringify(res, null, 2));
       return;
