@@ -17,13 +17,21 @@ const JIKAN_API_URL = "https://api.jikan.moe/v4";
 const USER_AGENT = "The-Manhwa-Vault/1.0 (https://github.com/premmishrapr/the-manhwa-vault-automation)";
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
-const SERIES_FANDOM_WIKIS = [
-  { match: /solo\s*leveling/i, api: "https://solo-leveling.fandom.com/api.php" },
-  { match: /jujutsu\s*kaisen/i, api: "https://jujutsu-kaisen.fandom.com/api.php" },
-  { match: /omniscient\s*reader/i, api: "https://omniscient-readers-viewpoint.fandom.com/api.php" },
-  { match: /berserk/i, api: "https://berserk.fandom.com/api.php" },
-  { match: /tower\s*of\s*god/i, api: "https://towerofgod.fandom.com/api.php" },
-  { match: /chainsaw\s*man/i, api: "https://chainsaw-man.fandom.com/api.php" },
+const CHAR_AMP = String.fromCharCode(38);
+const CHAR_LT = String.fromCharCode(60);
+const CHAR_GT = String.fromCharCode(62);
+const CHAR_DQUOTE = String.fromCharCode(34);
+const CHAR_SQUOTE = String.fromCharCode(39);
+const CHAR_SLASH = String.fromCharCode(47);
+const CHAR_BSLASH = String.fromCharCode(92);
+
+const FANDOM_WIKI_MAP = [
+  { key: "sololeveling", api: "https://solo-leveling.fandom.com/api.php" },
+  { key: "jujutsukaisen", api: "https://jujutsu-kaisen.fandom.com/api.php" },
+  { key: "omniscientreader", api: "https://omniscient-readers-viewpoint.fandom.com/api.php" },
+  { key: "berserk", api: "https://berserk.fandom.com/api.php" },
+  { key: "towerofgod", api: "https://towerofgod.fandom.com/api.php" },
+  { key: "chainsawman", api: "https://chainsaw-man.fandom.com/api.php" },
 ];
 
 function replaceSubstr(text, target, replacement) {
@@ -41,6 +49,17 @@ function replaceSubstr(text, target, replacement) {
     }
   }
   return result;
+}
+
+function compactAlphaNum(value) {
+  const raw = String(value || "").toLowerCase();
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const ok = (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9");
+    if (ok) out += ch;
+  }
+  return out;
 }
 
 function safeSlug(value) {
@@ -78,22 +97,62 @@ function titleCaseFromKey(key) {
 
 function escapeXml(str) {
   let s = String(str || "");
-  s = replaceSubstr(s, "&", "&");
-  s = replaceSubstr(s, "<", "<");
-  s = replaceSubstr(s, ">", ">");
-  s = replaceSubstr(s, '"', """);
-  s = replaceSubstr(s, "'", "'");
+  s = replaceSubstr(s, CHAR_AMP, CHAR_AMP + "amp;");
+  s = replaceSubstr(s, CHAR_LT, CHAR_AMP + "lt;");
+  s = replaceSubstr(s, CHAR_GT, CHAR_AMP + "gt;");
+  s = replaceSubstr(s, CHAR_DQUOTE, CHAR_AMP + "quot;");
+  s = replaceSubstr(s, CHAR_SQUOTE, CHAR_AMP + "apos;");
   return s;
 }
 
 function escapeRegexLiteral(str) {
-  const specials = ["\\", "^", "$", ".", "|", "?", "*", "+", "(", ")", "[", "]", "{", "}"];
+  const specials = [
+    CHAR_BSLASH,
+    String.fromCharCode(94),
+    String.fromCharCode(36),
+    String.fromCharCode(46),
+    String.fromCharCode(124),
+    String.fromCharCode(63),
+    String.fromCharCode(42),
+    String.fromCharCode(43),
+    String.fromCharCode(40),
+    String.fromCharCode(41),
+    String.fromCharCode(91),
+    String.fromCharCode(93),
+    String.fromCharCode(123),
+    String.fromCharCode(125),
+  ];
   let out = String(str || "");
   for (let i = 0; i < specials.length; i++) {
     const sp = specials[i];
-    out = replaceSubstr(out, sp, "\\" + sp);
+    out = replaceSubstr(out, sp, CHAR_BSLASH + sp);
   }
   return out;
+}
+
+function isVariantFileName(fileName, baseKey) {
+  const lower = String(fileName || "").toLowerCase();
+  const prefix = String(baseKey || "").toLowerCase() + "_";
+  if (!lower.startsWith(prefix)) return false;
+
+  let validExt = false;
+  let extLen = 0;
+  for (let i = 0; i < IMAGE_EXTENSIONS.length; i++) {
+    const ext = IMAGE_EXTENSIONS[i];
+    if (lower.endsWith(ext)) {
+      validExt = true;
+      extLen = ext.length;
+      break;
+    }
+  }
+  if (!validExt) return false;
+
+  const middle = lower.slice(prefix.length, lower.length - extLen);
+  if (!middle) return false;
+  for (let i = 0; i < middle.length; i++) {
+    if (middle[i] < "0" || middle[i] > "9") return false;
+  }
+  return true;
 }
 
 function findExistingImagesInDir(dir, baseKey) {
@@ -110,10 +169,9 @@ function findExistingImagesInDir(dir, baseKey) {
   }
 
   const files = fs.readdirSync(dir).sort();
-  const variantPattern = new RegExp(`^${escapeRegexLiteral(baseKey)}_(\\d+)\\.(png|jpe?g|webp)$`, "i");
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
-    if (variantPattern.test(file)) {
+    if (isVariantFileName(file, baseKey)) {
       const full = path.join(dir, file);
       if (fs.statSync(full).size > 0) {
         variants.push(full);
@@ -253,10 +311,18 @@ async function fetchFandomPageImage(fandomApiUrl, pageTitle) {
   return null;
 }
 
+function getSeriesWikiApi(seriesName) {
+  const compact = compactAlphaNum(seriesName);
+  for (let i = 0; i < FANDOM_WIKI_MAP.length; i++) {
+    if (compact.includes(FANDOM_WIKI_MAP[i].key)) {
+      return FANDOM_WIKI_MAP[i].api;
+    }
+  }
+  return null;
+}
+
 async function resolveViaFandomWiki(entry, seriesName) {
-  const wikiApi =
-    entry.fandom_wiki ||
-    SERIES_FANDOM_WIKIS.find((w) => w.match.test(String(seriesName || "")))?.api;
+  const wikiApi = entry.fandom_wiki || getSeriesWikiApi(seriesName);
   if (!wikiApi) return null;
 
   const titlesToTry = [entry.fandom_page, entry.display_name].filter(Boolean);
@@ -279,8 +345,8 @@ async function fetchSeriesCoverFromAniList(seriesName) {
     return { path: cached, source: "cover_cache" };
   }
 
-  let cleanSearch = replaceSubstr(String(seriesName || ""), "/", " ");
-  cleanSearch = cleanSearch.split("—")[0].split(":")[0].trim();
+  let cleanSearch = replaceSubstr(String(seriesName || ""), CHAR_SLASH, " ");
+  cleanSearch = cleanSearch.split(String.fromCharCode(8212))[0].split(":")[0].trim();
 
   const query = `
     query ($search: String) {
