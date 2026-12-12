@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <title>The Manhwa Vault Compositor</title>
+  <title>The Manhwa Vault — Live Anime Motion Compositor</title>
   <style>
     * {
       box-sizing: border-box;
@@ -42,9 +42,9 @@
           bgMid: "#081C15",
           primary: "#10B981",
           secondary: "#34D399",
+          warm: "#F59E0B",
           gold: "#FACC15",
           badge: "#047857",
-          ink: "#05070A",
           paper: "#FEF08A"
         },
         scarlet_chaos: {
@@ -52,9 +52,9 @@
           bgMid: "#2A0813",
           primary: "#EF4444",
           secondary: "#EC4899",
+          warm: "#FB923C",
           gold: "#FACC15",
           badge: "#B91C1C",
-          ink: "#05070A",
           paper: "#FEF08A"
         },
         gamma_horror: {
@@ -62,19 +62,19 @@
           bgMid: "#0B2410",
           primary: "#22C55E",
           secondary: "#84CC16",
+          warm: "#F59E0B",
           gold: "#FACC15",
           badge: "#15803D",
-          ink: "#040805",
           paper: "#ECFCCB"
         },
         cosmic_infinity: {
-          bgDark: "#030712",
-          bgMid: "#0B192F",
-          primary: "#00D4FF",
-          secondary: "#38BDF8",
+          bgDark: "#040916",
+          bgMid: "#0D1B33",
+          primary: "#38BDF8",
+          secondary: "#818CF8",
+          warm: "#F59E0B",
           gold: "#FACC15",
           badge: "#0284C7",
-          ink: "#03060E",
           paper: "#E0F2FE"
         },
         symbiote_abyss: {
@@ -82,9 +82,9 @@
           bgMid: "#140B29",
           primary: "#8B5CF6",
           secondary: "#38BDF8",
+          warm: "#F59E0B",
           gold: "#FACC15",
           badge: "#6D28D9",
-          ink: "#020205",
           paper: "#F3E8FF"
         },
         classic_marvel: {
@@ -92,23 +92,20 @@
           bgMid: "#0F1D3A",
           primary: "#00D4FF",
           secondary: "#3B82F6",
+          warm: "#F59E0B",
           gold: "#FACC15",
           badge: "#1D4ED8",
-          ink: "#04060B",
           paper: "#FEF08A"
         }
       };
 
-      const canvas = document.getElementById("stage");
-      const ctx = canvas.getContext("2d", { alpha: false });
-
-      const PARTICLES = Array.from({ length: 38 }, (_, i) => ({
-        xSeed: ((i * 73) % 1000) / 1000,
-        ySeed: ((i * 137) % 1000) / 1000,
-        r: 2 + (i % 4) * 1.4,
-        speedY: 32 + (i % 5) * 15,
-        driftX: 16 + (i % 4) * 9,
-        phase: i * 0.7
+      const SNOW_STREAKS = Array.from({ length: 48 }, (_, i) => ({
+        xSeed: ((i * 79) % 1000) / 1000,
+        ySeed: ((i * 151) % 1000) / 1000,
+        len: 14 + (i % 5) * 7,
+        speedX: -(65 + (i % 4) * 28),
+        speedY: 165 + (i % 6) * 46,
+        phase: i * 0.63
       }));
 
       const state = {
@@ -119,9 +116,6 @@
         totalDuration: 38.5,
         fps: 60,
         palette: ARC_PALETTES.cosmic_infinity,
-        coverImg: null,
-        characterImages: {},
-        shotSceneImages: {},
         characterMeta: {},
         halftonePattern: null
       };
@@ -151,19 +145,6 @@
         return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
       }
 
-      function loadImage(src) {
-        return new Promise((resolve, reject) => {
-          if (!src) {
-            resolve(null);
-            return;
-          }
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = () => reject(new Error("Failed to decode image asset"));
-          img.src = src;
-        });
-      }
-
       function createHalftonePattern(dotColor) {
         const pCanvas = document.createElement("canvas");
         pCanvas.width = 24;
@@ -171,27 +152,12 @@
         const pCtx = pCanvas.getContext("2d");
         pCtx.clearRect(0, 0, 24, 24);
         pCtx.fillStyle = dotColor;
-        pCtx.globalAlpha = 0.14;
+        pCtx.globalAlpha = 0.13;
         pCtx.beginPath();
-        pCtx.arc(6, 6, 2.4, 0, Math.PI * 2);
-        pCtx.arc(18, 18, 2.4, 0, Math.PI * 2);
+        pCtx.arc(6, 6, 2.2, 0, Math.PI * 2);
+        pCtx.arc(18, 18, 2.2, 0, Math.PI * 2);
         pCtx.fill();
         return ctx.createPattern(pCanvas, "repeat");
-      }
-
-      function drawImageCover(img, x, y, w, h, zoom, panX, panY, focusY) {
-        if (!img || !img.naturalWidth || !img.naturalHeight) return;
-        const iw = img.naturalWidth;
-        const ih = img.naturalHeight;
-        const baseScale = Math.max(w / iw, h / ih);
-        const scale = baseScale * (zoom || 1);
-        const drawW = iw * scale;
-        const drawH = ih * scale;
-        const fx = 0.5;
-        const fy = focusY !== undefined ? focusY : 0.28;
-        const drawX = x + (w - drawW) * fx + (panX || 0);
-        const drawY = y + (h - drawH) * fy + (panY || 0);
-        ctx.drawImage(img, drawX, drawY, drawW, drawH);
       }
 
       function wrapLines(text, maxWidth, font) {
@@ -244,43 +210,6 @@
         ctx.restore();
       }
 
-      function drawAnimeAtmosphere(px, py, panelW, panelH, timeSec, shotIdx) {
-        const pal = state.palette;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(px, py, panelW, panelH);
-        ctx.clip();
-
-        const warmth = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + shotIdx);
-        const warmGlow = ctx.createRadialGradient(
-          px + panelW * 0.25,
-          py + panelH * 0.72,
-          20,
-          px + panelW * 0.35,
-          py + panelH * 0.65,
-          panelW * 0.75
-        );
-        warmGlow.addColorStop(0, `rgba(251, 146, 60, ${0.09 + warmth * 0.08})`);
-        warmGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = warmGlow;
-        ctx.fillRect(px, py, panelW, panelH);
-
-        for (let i = 0; i < PARTICLES.length; i++) {
-          const p = PARTICLES[i];
-          const xBase = px + p.xSeed * panelW;
-          const x = xBase + Math.sin(timeSec * 1.5 + p.phase) * p.driftX;
-          const yRaw = ((p.ySeed * panelH + timeSec * p.speedY) % (panelH + 40)) - 20;
-          const y = py + yRaw;
-          ctx.fillStyle = i % 4 === 0 ? pal.gold : "#E0F2FE";
-          ctx.globalAlpha = 0.24 + (i % 3) * 0.08;
-          ctx.beginPath();
-          ctx.arc(x, y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.restore();
-      }
-
       function drawBackgroundLayer(timeSec, globalProg, shotProgress) {
         const pal = state.palette;
         const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
@@ -289,16 +218,6 @@
         grad.addColorStop(1, pal.bgDark);
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-        if (state.coverImg) {
-          ctx.save();
-          ctx.globalAlpha = 0.26;
-          const bgZoom = 1.08 + globalProg * 0.08;
-          const bgPanX = Math.sin(timeSec * 0.25) * 18;
-          const bgPanY = -globalProg * 28;
-          drawImageCover(state.coverImg, 0, 0, WIDTH, HEIGHT, bgZoom, bgPanX, bgPanY, 0.4);
-          ctx.restore();
-        }
 
         const radial = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.38, 90, WIDTH * 0.5, HEIGHT * 0.42, 980);
         radial.addColorStop(0, pal.primary + "38");
@@ -309,7 +228,7 @@
 
         if (state.halftonePattern) {
           ctx.save();
-          ctx.translate((timeSec * 8) % 24, (timeSec * 5) % 24);
+          ctx.translate((timeSec * 12) % 24, (timeSec * 8) % 24);
           ctx.fillStyle = state.halftonePattern;
           ctx.fillRect(-24, -24, WIDTH + 48, HEIGHT + 48);
           ctx.restore();
@@ -317,15 +236,14 @@
 
         ctx.save();
         ctx.translate(WIDTH * 0.5, 740);
-        const speedRot = timeSec * 0.04 + shotProgress * 0.05;
-        ctx.rotate(speedRot);
+        ctx.rotate(timeSec * 0.08 + shotProgress * 0.08);
         const numRays = 42;
         for (let i = 0; i < numRays; i++) {
           const angle = (i / numRays) * Math.PI * 2;
-          const innerR = 320 + (i % 3) * 45;
+          const innerR = 310 + (i % 3) * 45;
           const outerR = 1280;
           ctx.strokeStyle = i % 2 === 0 ? pal.primary : pal.secondary;
-          ctx.globalAlpha = i % 3 === 0 ? 0.14 : 0.07;
+          ctx.globalAlpha = i % 3 === 0 ? 0.16 : 0.08;
           ctx.lineWidth = i % 4 === 0 ? 5 : 2.5;
           ctx.beginPath();
           ctx.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR);
@@ -335,13 +253,164 @@
         ctx.restore();
       }
 
-      function getCharacterImage(charKey, shotIdx) {
-        if (state.shotSceneImages && state.shotSceneImages[shotIdx]) {
-          return state.shotSceneImages[shotIdx];
+      function drawLiveAnimeScene(px, py, panelW, panelH, shot, shotIdx, shotProg, timeSec, isSecondary) {
+        const pal = state.palette;
+        const breathe = Math.sin(timeSec * 3.1 + shotIdx * 1.4);
+        const sway = Math.cos(timeSec * 1.9 + shotIdx) * 14;
+        const zoom = 1.0 + shotProg * 0.08 + breathe * 0.012;
+
+        ctx.save();
+        ctx.translate(px + panelW * 0.5 + sway * 0.5, py + panelH * 0.5 + breathe * 6);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-panelW * 0.5, -panelH * 0.5);
+
+        // Layer 1: Bunker / Anime interior walls & frost viewport
+        const wallGrad = ctx.createLinearGradient(0, 0, panelW, panelH);
+        wallGrad.addColorStop(0, "#171411");
+        wallGrad.addColorStop(0.55, "#101928");
+        wallGrad.addColorStop(1, "#070c16");
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 0, panelW, panelH);
+
+        // Warm shelter lamp / heater glow
+        const warmFlicker = 0.85 + 0.15 * Math.sin(timeSec * 9.5 + shotIdx);
+        const warmGrad = ctx.createRadialGradient(panelW * 0.24, panelH * 0.72, 18, panelW * 0.26, panelH * 0.72, panelW * 0.58);
+        warmGrad.addColorStop(0, `rgba(251, 146, 60, ${0.34 * warmFlicker})`);
+        warmGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = warmGrad;
+        ctx.fillRect(0, 0, panelW, panelH);
+
+        // Frosted right/top window showing blizzard outside
+        const winX = panelW * 0.56;
+        const winY = panelH * 0.12;
+        const winW = panelW * 0.36;
+        const winH = panelH * 0.44;
+        ctx.fillStyle = "#0b2038";
+        ctx.fillRect(winX, winY, winW, winH);
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = "#334155";
+        ctx.strokeRect(winX, winY, winW, winH);
+
+        // Blizzard streaks inside window
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(winX, winY, winW, winH);
+        ctx.clip();
+        for (let i = 0; i < 24; i++) {
+          const sx = winX + (((i * 67 + timeSec * -190) % winW) + winW) % winW;
+          const sy = winY + ((i * 53 + timeSec * 240) % winH);
+          ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx - 18, sy + 28);
+          ctx.stroke();
         }
-        const imgs = state.characterImages[charKey];
-        if (!imgs || imgs.length === 0) return null;
-        return imgs[shotIdx % imgs.length];
+        ctx.restore();
+
+        // Layer 2: Radar / Dimensional / Tactical rings
+        const ringCenterX = panelW * (isSecondary ? 0.58 : 0.44);
+        const ringCenterY = panelH * 0.46;
+        ctx.save();
+        ctx.strokeStyle = shot.preset === "characterClash" ? pal.gold : pal.primary;
+        for (let r = 1; r <= 3; r++) {
+          ctx.globalAlpha = 0.16 / r;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(ringCenterX, ringCenterY, r * 115 + ((timeSec * 36) % 70), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Layer 3: Animated anime protagonist / figure silhouette with rim light & breathing motion
+        const charX = panelW * (isSecondary ? 0.54 : 0.42) + breathe * 5;
+        const charY = panelH * 0.62 + breathe * 4;
+
+        ctx.save();
+        ctx.translate(charX, charY);
+
+        // Anime rim aura
+        const auraGrad = ctx.createRadialGradient(0, -80, 20, 0, -80, 240);
+        auraGrad.addColorStop(0, pal.primary + "44");
+        auraGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = auraGrad;
+        ctx.beginPath();
+        ctx.arc(0, -80, 240, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Torso & tactical jacket silhouette
+        ctx.fillStyle = "#0b1120";
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-115, 290);
+        ctx.quadraticCurveTo(-95, 25, 0, 10);
+        ctx.quadraticCurveTo(95, 25, 115, 290);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Head & spiky anime hair silhouette
+        const headTilt = Math.sin(timeSec * 2.2 + shotIdx) * 0.04;
+        ctx.save();
+        ctx.translate(0, -68 + breathe * 1.4);
+        ctx.rotate(headTilt);
+
+        ctx.fillStyle = "#111827";
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 62, 76, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Spiky hair tufts
+        ctx.fillStyle = "#060913";
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-68, -18);
+        ctx.lineTo(-92, -62);
+        ctx.lineTo(-42, -56);
+        ctx.lineTo(-32, -106);
+        ctx.lineTo(6, -78);
+        ctx.lineTo(44, -108);
+        ctx.lineTo(54, -56);
+        ctx.lineTo(94, -58);
+        ctx.lineTo(66, -12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing anime eyes
+        const eyeGlow = 0.75 + 0.25 * Math.sin(timeSec * 6 + shotIdx);
+        ctx.fillStyle = pal.gold;
+        ctx.globalAlpha = eyeGlow;
+        ctx.beginPath();
+        ctx.ellipse(-22, -4, 11, 5, -0.18, 0, Math.PI * 2);
+        ctx.ellipse(22, -4, 11, 5, 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+
+        // Layer 4: Live snow / blizzard particles across the full scene
+        ctx.save();
+        for (let i = 0; i < SNOW_STREAKS.length; i++) {
+          const s = SNOW_STREAKS[i];
+          const x = (((s.xSeed * panelW + timeSec * s.speedX + Math.sin(timeSec * 2 + s.phase) * 26) % panelW) + panelW) % panelW;
+          const y = (((s.ySeed * panelH + timeSec * s.speedY) % panelH) + panelH) % panelH;
+          ctx.strokeStyle = i % 5 === 0 ? pal.gold : "rgba(224, 242, 254, 0.52)";
+          ctx.globalAlpha = 0.28 + (i % 3) * 0.12;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - s.len * 0.45, y + s.len);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        ctx.restore();
       }
 
       function drawThreatLevelMeter(px, py, panelW, globalProg, timeSec) {
@@ -401,7 +470,6 @@
       function drawPanelCharacters(shot, shotIdx, localTime, shotDur, isRehook, globalProg, timeSec) {
         const pal = state.palette;
         const shotProg = easeInOutCubic(clamp(localTime / Math.max(0.5, shotDur), 0, 1));
-        const breathe = Math.sin(timeSec * 2.4 + shotIdx) * 3.5;
 
         const panelX = 56;
         const panelY = 266;
@@ -416,7 +484,7 @@
         const shakeDur = isRehook ? 0.28 : 0.17;
         if (localTime >= 0 && localTime < shakeDur) {
           const decay = 1 - localTime / shakeDur;
-          const baseAmp = isRehook ? 20 : (shotIdx === 0 ? 12 : (shot.preset === "characterClash" ? 13 : 8));
+          const baseAmp = isRehook ? 20 : shotIdx === 0 ? 12 : shot.preset === "characterClash" ? 13 : 8;
           const amp = decay * baseAmp;
           shakeX = Math.sin(localTime * 210) * amp;
           shakeY = Math.cos(localTime * 260) * amp * 0.75;
@@ -424,15 +492,6 @@
           const decay = 1 - (timeSec - 1.5) / 0.22;
           shakeX = Math.sin(timeSec * 240) * decay * 14;
           shakeY = Math.cos(timeSec * 290) * decay * 10;
-        }
-
-        let punchZoom = 0;
-        if (isRehook && localTime < 0.26) {
-          punchZoom = (1 - easeOutCubic(localTime / 0.26)) * 0.09;
-        } else if (isRevealPop) {
-          punchZoom = (1 - easeOutCubic((timeSec - 1.5) / 0.22)) * 0.08;
-        } else if (shotIdx === 0 && localTime < 0.18) {
-          punchZoom = (1 - easeOutCubic(localTime / 0.18)) * 0.05;
         }
 
         const px = panelX + shakeX;
@@ -445,7 +504,7 @@
         ctx.restore();
 
         ctx.save();
-        ctx.fillStyle = ((isRehook && localTime < 0.24) || isRevealPop) ? pal.gold : "#F8FAFC";
+        ctx.fillStyle = (isRehook && localTime < 0.24) || isRevealPop ? pal.gold : "#F8FAFC";
         ctx.fillRect(px - 8, py - 8, panelW + 16, panelH + 16);
         ctx.lineWidth = 10;
         ctx.strokeStyle = "#000000";
@@ -457,22 +516,14 @@
         ctx.rect(px, py, panelW, panelH);
         ctx.clip();
 
-        const innerGrad = ctx.createLinearGradient(px, py, px + panelW, py + panelH);
-        innerGrad.addColorStop(0, pal.bgMid);
-        innerGrad.addColorStop(1, "#04060B");
-        ctx.fillStyle = innerGrad;
-        ctx.fillRect(px, py, panelW, panelH);
-
-        const primaryImg = getCharacterImage(shot.character_key, shotIdx);
-        const secondaryImg = shot.secondary_character_key
-          ? getCharacterImage(shot.secondary_character_key, shotIdx + 1)
-          : null;
-
-        const isClash = shot.preset === "characterClash" && secondaryImg && shot.secondary_character_key !== shot.character_key;
-
         if (isRedacted) {
-          ctx.filter = "blur(16px) contrast(1.25) brightness(0.82)";
+          ctx.filter = "blur(14px) contrast(1.22) brightness(0.84)";
         }
+
+        const isClash =
+          shot.preset === "characterClash" &&
+          shot.secondary_character_key &&
+          shot.secondary_character_key !== shot.character_key;
 
         if (isClash) {
           const tilt = 120;
@@ -487,12 +538,7 @@
           ctx.lineTo(px, py + panelH);
           ctx.closePath();
           ctx.clip();
-
-          const z1 = 1.07 + shotProg * 0.11 + punchZoom;
-          const pan1X = lerp(-18, 12, shotProg);
-          if (primaryImg) {
-            drawImageCover(primaryImg, px - 40, py, panelW * 0.68, panelH, z1, pan1X, -shotProg * 14 + breathe * 0.4, 0.24);
-          }
+          drawLiveAnimeScene(px - 30, py, panelW * 0.66, panelH, shot, shotIdx, shotProg, timeSec, false);
           ctx.restore();
 
           ctx.save();
@@ -503,12 +549,7 @@
           ctx.lineTo(midBotX, py + panelH);
           ctx.closePath();
           ctx.clip();
-
-          const z2 = 1.07 + shotProg * 0.11 + punchZoom;
-          const pan2X = lerp(18, -12, shotProg);
-          if (secondaryImg) {
-            drawImageCover(secondaryImg, px + panelW * 0.36, py, panelW * 0.68, panelH, z2, pan2X, -shotProg * 14 - breathe * 0.4, 0.24);
-          }
+          drawLiveAnimeScene(px + panelW * 0.36, py, panelW * 0.66, panelH, shot, shotIdx + 1, shotProg, timeSec + 0.6, true);
           ctx.restore();
 
           ctx.filter = "none";
@@ -520,7 +561,7 @@
             const frac = s / steps;
             const bx = lerp(midTopX, midBotX, frac);
             const by = lerp(py, py + panelH, frac);
-            const jag = s === 0 || s === steps ? 0 : (s % 2 === 0 ? 18 : -18);
+            const jag = s === 0 || s === steps ? 0 : s % 2 === 0 ? 18 : -18;
             if (s === 0) ctx.moveTo(bx, by);
             else ctx.lineTo(bx + jag, by);
           }
@@ -548,43 +589,12 @@
           drawComicStrokeText("VS", 0, 2, `900 38px ${FONT_COMIC}`, pal.gold, "#000000", 6, "center");
           ctx.restore();
         } else {
-          let zoom = 1.04 + shotProg * 0.13 + punchZoom;
-          let panX = Math.sin(shotIdx * 1.7 + shotProg * 1.2) * 20;
-          let panY = -shotProg * 18 + breathe * 0.45;
-
-          if (shot.preset === "comicSplash") {
-            zoom = 1.03 + shotProg * 0.17 + punchZoom;
-          } else if (shot.preset === "cliffhangerPanel") {
-            zoom = 1.06 + shotProg * 0.19 + punchZoom;
-            panY = -shotProg * 26 + breathe * 0.45;
-          } else if (shot.preset === "originFlashback") {
-            zoom = 1.13 - shotProg * 0.08 + punchZoom;
-          }
-
-          if (primaryImg) {
-            drawImageCover(primaryImg, px, py, panelW, panelH, zoom, panX, panY, 0.24);
-          }
-
+          drawLiveAnimeScene(px, py, panelW, panelH, shot, shotIdx, shotProg, timeSec, false);
           ctx.filter = "none";
-
-          if (shot.preset === "originFlashback") {
-            ctx.fillStyle = "rgba(180, 120, 40, 0.16)";
-            ctx.fillRect(px, py, panelW, panelH);
-          } else if (shot.preset === "cosmicReveal") {
-            const cGlow = ctx.createRadialGradient(px + panelW * 0.5, py + panelH * 0.35, 40, px + panelW * 0.5, py + panelH * 0.45, 560);
-            cGlow.addColorStop(0, pal.secondary + "35");
-            cGlow.addColorStop(1, "rgba(0,0,0,0.45)");
-            ctx.fillStyle = cGlow;
-            ctx.fillRect(px, py, panelW, panelH);
-          }
         }
 
-        if (!isRedacted) {
-          drawAnimeAtmosphere(px, py, panelW, panelH, timeSec, shotIdx);
-        }
-
-        if (shotIdx > 0 && localTime < 0.20) {
-          const fadeAlpha = (1 - easeOutCubic(localTime / 0.20)) * 0.34;
+        if (shotIdx > 0 && localTime < 0.18) {
+          const fadeAlpha = (1 - easeOutCubic(localTime / 0.18)) * 0.3;
           ctx.fillStyle = "#04060C";
           ctx.globalAlpha = fadeAlpha;
           ctx.fillRect(px, py, panelW, panelH);
@@ -592,8 +602,11 @@
         }
 
         if (isRedacted) {
-          const stampText = String((state.script && state.script.redacted_stamp) || "TOO DARK FOR ANIME").toUpperCase().slice(0, 24);
-          const stampScale = timeSec < 0.22 ? 0.5 + 0.5 * easeOutBack(timeSec / 0.22) : 1.0 + 0.03 * Math.sin(timeSec * 14);
+          const stampText = String((state.script && state.script.redacted_stamp) || "TOO DARK FOR ANIME")
+            .toUpperCase()
+            .slice(0, 24);
+          const stampScale =
+            timeSec < 0.22 ? 0.5 + 0.5 * easeOutBack(timeSec / 0.22) : 1.0 + 0.03 * Math.sin(timeSec * 14);
           ctx.save();
           ctx.translate(px + panelW * 0.5, py + panelH * 0.5);
           ctx.rotate(-0.14);
@@ -621,9 +634,10 @@
         const primaryMeta = state.characterMeta[shot.character_key] || {};
         const secondaryMeta = shot.secondary_character_key ? state.characterMeta[shot.secondary_character_key] || {} : null;
         const primaryName = (primaryMeta.display_name || shot.character_key || "").toUpperCase();
-        const tagLabel = isClash && secondaryMeta
-          ? `${primaryName}  VS  ${(secondaryMeta.display_name || shot.secondary_character_key).toUpperCase()}`
-          : `${primaryName} • MANHWA VAULT`;
+        const tagLabel =
+          isClash && secondaryMeta
+            ? `${primaryName}  VS  ${(secondaryMeta.display_name || shot.secondary_character_key).toUpperCase()}`
+            : `${primaryName} • LIVE ANIME STAGE`;
 
         ctx.save();
         ctx.font = `900 24px ${FONT_SANS}`;
@@ -648,8 +662,6 @@
         ctx.strokeRect(px, py, panelW, panelH);
 
         ctx.restore();
-
-        return { px, py, panelW, panelH };
       }
 
       function drawImpactFlash(shotIdx, localTime, isRehook, timeSec) {
@@ -871,13 +883,17 @@
       function drawViralCaptions(activeLine, timeSec) {
         if (!activeLine) return;
         const pal = state.palette;
-        const words = Array.isArray(activeLine.words) && activeLine.words.length > 0
-          ? activeLine.words
-          : String(activeLine.text || "").split(/\s+/).filter(Boolean).map((w, idx, arr) => {
-              const span = Math.max(0.5, activeLine.end - activeLine.start);
-              const d = span / arr.length;
-              return { word: w, start: activeLine.start + idx * d, end: activeLine.start + (idx + 1) * d };
-            });
+        const words =
+          Array.isArray(activeLine.words) && activeLine.words.length > 0
+            ? activeLine.words
+            : String(activeLine.text || "")
+                .split(/\s+/)
+                .filter(Boolean)
+                .map((w, idx, arr) => {
+                  const span = Math.max(0.5, activeLine.end - activeLine.start);
+                  const d = span / arr.length;
+                  return { word: w, start: activeLine.start + idx * d, end: activeLine.start + (idx + 1) * d };
+                });
 
         if (words.length === 0) return;
 
@@ -1025,33 +1041,10 @@
           }
         }
 
-        const imagesCfg = config.images || {};
-        state.coverImg = imagesCfg.cover ? await loadImage(imagesCfg.cover) : null;
-        state.characterImages = {};
-        state.shotSceneImages = {};
-
-        const charImgEntries = Object.entries(imagesCfg.characters || {});
-        for (const [charKey, dataUrls] of charImgEntries) {
-          const arr = Array.isArray(dataUrls) ? dataUrls : [dataUrls];
-          const loaded = await Promise.all(arr.map((u) => loadImage(u)));
-          state.characterImages[charKey] = loaded.filter(Boolean);
-        }
-
-        const shotScenesArr = Array.isArray(imagesCfg.shotScenes) ? imagesCfg.shotScenes : [];
-        for (const sc of shotScenesArr) {
-          if (sc && sc.dataUrl) {
-            const img = await loadImage(sc.dataUrl);
-            if (img) {
-              state.shotSceneImages[Number(sc.shot_index)] = img;
-            }
-          }
-        }
-
         state.initialized = true;
         return {
           ok: true,
-          charactersLoaded: Object.keys(state.characterImages).length,
-          shotScenesLoaded: Object.keys(state.shotSceneImages).length,
+          mode: "live_anime_motion_stage",
           totalDuration: state.totalDuration
         };
       };
@@ -1092,8 +1085,11 @@
         const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
         const partNum = script.part_number || 1;
         const totalParts = script.total_parts || 1;
-        const leadKey = script.lead_character_key || state.shots[0]?.character_key;
-        const leadImg = getCharacterImage(leadKey, 0);
+        const shot0 = state.shots[0] || {
+          preset: "comicSplash",
+          character_key: script.lead_character_key || "zhang_yi",
+          headline: seriesTitle
+        };
 
         drawBackgroundLayer(0.5, 0.25, 0.5);
 
@@ -1108,15 +1104,7 @@
         ctx.rect(px, py, pw, ph);
         ctx.clip();
 
-        const cg = ctx.createLinearGradient(px, py, px, py + ph);
-        cg.addColorStop(0, pal.bgMid);
-        cg.addColorStop(1, "#030408");
-        ctx.fillStyle = cg;
-        ctx.fillRect(px, py, pw, ph);
-
-        if (leadImg) {
-          drawImageCover(leadImg, px, py, pw, ph, 1.06, 0, 0, 0.22);
-        }
+        drawLiveAnimeScene(px, py, pw, ph, shot0, 0, 0.4, 1.2, false);
 
         const vig = ctx.createLinearGradient(0, py + ph * 0.45, 0, py + ph);
         vig.addColorStop(0, "rgba(0,0,0,0)");
@@ -1150,9 +1138,7 @@
         );
         ctx.restore();
 
-        const rawHook = String(
-          script.thumbnail_hook || state.shots[0]?.headline || seriesTitle
-        )
+        const rawHook = String(script.thumbnail_hook || shot0.headline || seriesTitle)
           .toUpperCase()
           .replace(/[^\w\s'!?-]/g, "");
         const hookWords = rawHook.split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
