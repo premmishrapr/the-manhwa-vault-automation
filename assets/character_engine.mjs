@@ -1,561 +1,484 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Manhwa Vault — Anime Compositor</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 1080px;
-      height: 1920px;
-      overflow: hidden;
-      background: #040711;
-      font-family: "Impact", "Arial Black", "Segoe UI", sans-serif;
-    }
-    canvas {
-      display: block;
-      width: 1080px;
-      height: 1920px;
-    }
-  </style>
-</head>
-<body>
-  <canvas id="stage" width="1080" height="1920"></canvas>
-  <script>
-    const W = 1080;
-    const H = 1920;
-    const canvas = document.getElementById("stage");
-    const ctx = canvas.getContext("2d");
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-    const THEMES = {
-      cosmic_infinity: {
-        bgTop: "#060b19",
-        bgBottom: "#03050c",
-        primary: "#38bdf8",
-        secondary: "#f59e0b",
-        accent: "#a855f7",
-        particleColor: "rgba(224, 242, 254, 0.78)",
-        fxMode: "snow"
-      },
-      symbiote_abyss: {
-        bgTop: "#090614",
-        bgBottom: "#030208",
-        primary: "#8b5cf6",
-        secondary: "#22d3ee",
-        accent: "#ec4899",
-        particleColor: "rgba(196, 181, 253, 0.75)",
-        fxMode: "sparks"
-      },
-      scarlet_chaos: {
-        bgTop: "#170509",
-        bgBottom: "#050204",
-        primary: "#ef4444",
-        secondary: "#f97316",
-        accent: "#facc15",
-        particleColor: "rgba(254, 202, 202, 0.78)",
-        fxMode: "embers"
-      },
-      doom_emerald: {
-        bgTop: "#04140e",
-        bgBottom: "#020806",
-        primary: "#10b981",
-        secondary: "#a3e635",
-        accent: "#34d399",
-        particleColor: "rgba(167, 243, 208, 0.72)",
-        fxMode: "sparks"
-      },
-      gamma_horror: {
-        bgTop: "#0b1405",
-        bgBottom: "#030702",
-        primary: "#84cc16",
-        secondary: "#ef4444",
-        accent: "#22c55e",
-        particleColor: "rgba(217, 249, 157, 0.75)",
-        fxMode: "embers"
-      },
-      classic_marvel: {
-        bgTop: "#120818",
-        bgBottom: "#05030a",
-        primary: "#f43f5e",
-        secondary: "#38bdf8",
-        accent: "#facc15",
-        particleColor: "rgba(255, 255, 255, 0.75)",
-        fxMode: "sparks"
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+const REGISTRY_PATH = path.join(ROOT_DIR, "assets", "character_registry.json");
+const LOCAL_VAULT_DIR = path.join(ROOT_DIR, "assets", "characters");
+const CHAR_CACHE_DIR = path.join(ROOT_DIR, "cache", "characters");
+const COVER_CACHE_DIR = path.join(ROOT_DIR, "cache", "covers");
+const PLACEHOLDER_DIR = path.join(ROOT_DIR, "cache", "placeholders");
+
+const ANILIST_API_URL = "https://graphql.anilist.co";
+const JIKAN_API_URL = "https://api.jikan.moe/v4";
+const USER_AGENT = "The-Manhwa-Vault/1.0 (https://github.com/premmishrapr/the-manhwa-vault-automation)";
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+
+function replaceSubstr(text, target, replacement) {
+  const src = String(text || "");
+  if (!target) return src;
+  return src.split(target).join(replacement);
+}
+
+function safeSlug(value) {
+  const cleaned = String(value || "episode").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return cleaned || "episode";
+}
+
+function titleCaseFromKey(key) {
+  return String(key || "character")
+    .split("_")
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ") || "Character";
+}
+
+function isVariantFileName(fileName, baseKey) {
+  const lower = String(fileName || "").toLowerCase();
+  const prefix = String(baseKey || "").toLowerCase() + "_";
+  if (!lower.startsWith(prefix)) return false;
+
+  const matchedExt = IMAGE_EXTENSIONS.find((ext) => lower.endsWith(ext));
+  if (!matchedExt) return false;
+
+  const middle = lower.slice(prefix.length, lower.length - matchedExt.length);
+  return /^\d+$/.test(middle);
+}
+
+function findExistingImagesInDir(dir, baseKey) {
+  if (!fs.existsSync(dir)) return [];
+  const primary = [];
+  const variants = [];
+
+  for (const ext of IMAGE_EXTENSIONS) {
+    const exactPath = path.join(dir, `${baseKey}${ext}`);
+    if (fs.existsSync(exactPath) && fs.statSync(exactPath).size > 0) {
+      primary.push(exactPath);
+    }
+  }
+
+  const files = fs.readdirSync(dir).sort();
+  for (const file of files) {
+    if (isVariantFileName(file, baseKey)) {
+      const full = path.join(dir, file);
+      if (fs.statSync(full).size > 0) {
+        variants.push(full);
       }
-    };
-
-    function getTheme(name) {
-      return THEMES[name] || THEMES.cosmic_infinity;
     }
+  }
 
-    function clamp(v, min, max) {
-      return Math.max(min, Math.min(max, v));
-    }
+  return [...primary, ...variants];
+}
 
-    function easeOutCubic(t) {
-      const x = clamp(t, 0, 1);
-      return 1 - Math.pow(1 - x, 3);
-    }
+function findAnyVaultScenes(leadKey = "zhang_yi") {
+  if (!fs.existsSync(LOCAL_VAULT_DIR)) return [];
+  const leadScenes = findExistingImagesInDir(LOCAL_VAULT_DIR, leadKey);
+  if (leadScenes.length > 0) return leadScenes;
 
-    function wrapLines(context, text, maxWidth, maxLines = 3) {
-      const words = String(text || "").trim().split(/\s+/).filter(Boolean);
-      if (!words.length) return [];
-      const lines = [];
-      let current = "";
-      for (const word of words) {
-        const candidate = current ? `${current} ${word}` : word;
-        if (context.measureText(candidate).width <= maxWidth) {
-          current = candidate;
-        } else {
-          if (current) lines.push(current);
-          current = word;
-          if (lines.length >= maxLines) break;
-        }
+  const allFiles = fs.readdirSync(LOCAL_VAULT_DIR).sort();
+  const found = [];
+  for (const file of allFiles) {
+    const lower = file.toLowerCase();
+    if (IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+      const full = path.join(LOCAL_VAULT_DIR, file);
+      if (fs.statSync(full).size > 1024) {
+        found.push(full);
       }
-      if (current && lines.length < maxLines) {
-        lines.push(current);
-      }
-      return lines;
     }
+  }
+  return found;
+}
 
-    function drawAnimeBackdrop(theme, timeSec, shotIndex, preset) {
-      const grad = ctx.createLinearGradient(0, 0, W * 0.35, H);
-      grad.addColorStop(0, theme.bgTop);
-      grad.addColorStop(0.55, "#0b1222");
-      grad.addColorStop(1, theme.bgBottom);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
-
-      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 2.4 + shotIndex);
-      const cx = W * (0.5 + 0.14 * Math.sin(timeSec * 0.9 + shotIndex));
-      const cy = H * (0.42 + 0.08 * Math.cos(timeSec * 1.1 + shotIndex));
-      const aura = ctx.createRadialGradient(cx, cy, 40, cx, cy, 760);
-      aura.addColorStop(0, theme.primary + "55");
-      aura.addColorStop(0.55, theme.accent + "22");
-      aura.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = aura;
-      ctx.fillRect(0, 0, W, H);
-
-      // Subtle anime speed lines radiating from focal point
-      ctx.save();
-      ctx.translate(cx, cy);
-      const rayCount = preset === "comicSplash" || preset === "characterClash" ? 28 : 18;
-      for (let i = 0; i < rayCount; i++) {
-        const angle = (i / rayCount) * Math.PI * 2 + timeSec * 0.12;
-        const innerR = 240 + (i % 4) * 55;
-        const outerR = 1280;
-        ctx.strokeStyle = i % 2 === 0 ? theme.primary + "24" : theme.secondary + "1c";
-        ctx.lineWidth = (i % 3 === 0 ? 3.5 : 1.8) + pulse * 0.8;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR);
-        ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
-        ctx.stroke();
-      }
-      ctx.restore();
+function findCachedFile(dir, slug) {
+  if (!fs.existsSync(dir)) return null;
+  for (const ext of IMAGE_EXTENSIONS) {
+    const candidate = path.join(dir, `${slug}${ext}`);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).size > 1024) {
+      return candidate;
     }
+  }
+  return null;
+}
 
-    function drawSceneImageCover(img, frameBox, timeSec, shotIndex, localProgress, preset) {
-      const { x, y, w, h } = frameBox;
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 26);
-      ctx.clip();
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "User-Agent": USER_AGENT,
+      Accept: "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} fetching ${url}`);
+  }
+  return await res.json();
+}
 
-      if (img && img.width > 0 && img.height > 0) {
-        const baseScale = Math.max(w / img.width, h / img.height);
-        const dir = shotIndex % 4;
-        let zoom = 1.06 + 0.08 * easeOutCubic(localProgress);
-        let panX = 0;
-        let panY = 0;
+function detectImageExtension(contentType, buf, url) {
+  const ct = String(contentType || "").toLowerCase();
+  if (ct.includes("png")) return ".png";
+  if (ct.includes("webp")) return ".webp";
+  if (ct.includes("jpeg") || ct.includes("jpg")) return ".jpg";
 
-        if (dir === 0) {
-          panX = (0.5 - localProgress) * 44;
-          panY = -12 * Math.sin(localProgress * Math.PI);
-        } else if (dir === 1) {
-          panX = (localProgress - 0.5) * 44;
-          panY = 10 * Math.cos(localProgress * Math.PI);
-        } else if (dir === 2) {
-          zoom = 1.05 + 0.12 * easeOutCubic(localProgress);
-          panY = (0.5 - localProgress) * 32;
-        } else {
-          zoom = 1.14 - 0.08 * easeOutCubic(localProgress);
-          panX = Math.sin(timeSec * 1.4 + shotIndex) * 24;
-        }
+  if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return ".png";
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return ".jpg";
+  }
+  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+    return ".webp";
+  }
 
-        if (preset === "characterClash" || preset === "comicSplash") {
-          zoom += 0.04 * Math.abs(Math.sin(timeSec * 3.2));
-        }
+  const lowerUrl = String(url || "").toLowerCase();
+  if (lowerUrl.includes(".png")) return ".png";
+  if (lowerUrl.includes(".webp")) return ".webp";
+  return ".jpg";
+}
 
-        const drawW = img.width * baseScale * zoom;
-        const drawH = img.height * baseScale * zoom;
-        const dx = x + (w - drawW) / 2 + panX;
-        const dy = y + (h - drawH) / 2 + panY;
+async function downloadImageToFile(imageUrl, targetDir, baseName) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  const res = await fetch(imageUrl, {
+    headers: {
+      "User-Agent": USER_AGENT,
+      Accept: "image/png,image/jpeg,image/webp,image/*,*/*;q=0.8",
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to download image (${res.status}): ${imageUrl}`);
+  }
+  const contentType = res.headers.get("content-type") || "";
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 1024) {
+    throw new Error(`Downloaded image too small (${buf.length} bytes): ${imageUrl}`);
+  }
+  const ext = detectImageExtension(contentType, buf, imageUrl);
+  const outPath = path.join(targetDir, `${baseName}${ext}`);
+  fs.writeFileSync(outPath, buf);
+  return outPath;
+}
 
-        ctx.drawImage(img, dx, dy, drawW, drawH);
-      } else {
-        const fallbackGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-        fallbackGrad.addColorStop(0, "#111827");
-        fallbackGrad.addColorStop(1, "#030712");
-        ctx.fillStyle = fallbackGrad;
-        ctx.fillRect(x, y, w, h);
+async function resolveViaAniListCharacter(displayName) {
+  const query = `
+    query ($search: String) {
+      Character(search: $search) {
+        id
+        name { full }
+        image { large medium }
       }
-
-      // Dramatic anime vignette & edge depth inside frame
-      const vig = ctx.createRadialGradient(
-        x + w * 0.5,
-        y + h * 0.45,
-        Math.min(w, h) * 0.25,
-        x + w * 0.5,
-        y + h * 0.5,
-        Math.max(w, h) * 0.72
-      );
-      vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, "rgba(2,6,23,0.72)");
-      ctx.fillStyle = vig;
-      ctx.fillRect(x, y, w, h);
-
-      ctx.restore();
-
-      // Crisp anime/manhwa panel border
-      ctx.save();
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 26);
-      ctx.stroke();
-      ctx.restore();
     }
+  `;
+  const data = await fetchJson(ANILIST_API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { search: displayName } }),
+  });
+  const char = data?.data?.Character;
+  const imgUrl = char?.image?.large || char?.image?.medium;
+  if (imgUrl && !imgUrl.includes("default.jpg")) {
+    return { imageUrl: imgUrl, matchedName: char?.name?.full || displayName };
+  }
+  return null;
+}
 
-    function drawParticles(theme, timeSec, shotIndex) {
-      const count = theme.fxMode === "snow" ? 36 : 24;
-      ctx.save();
-      for (let i = 0; i < count; i++) {
-        const seed = i * 97.3 + shotIndex * 31.7;
-        const speedY = theme.fxMode === "embers" ? -190 - (i % 5) * 45 : 140 + (i % 5) * 38;
-        const rawY = ((timeSec * speedY + seed * 13) % (H + 120) + (H + 120)) % (H + 120) - 60;
-        const driftX =
-          theme.fxMode === "snow"
-            ? Math.sin(timeSec * 1.8 + seed) * 58 + ((seed * 19) % W)
-            : Math.cos(timeSec * 2.4 + seed) * 42 + ((seed * 23) % W);
-        const px = ((driftX % W) + W) % W;
-        const radius = 2.2 + (i % 4) * 1.4;
+async function resolveViaJikanCharacter(displayName) {
+  const url = `${JIKAN_API_URL}/characters?q=${encodeURIComponent(displayName)}&limit=3`;
+  const data = await fetchJson(url);
+  const items = Array.isArray(data?.data) ? data.data : [];
+  for (const item of items) {
+    const imgUrl = item?.images?.jpg?.image_url || item?.images?.webp?.image_url;
+    if (imgUrl && !imgUrl.includes("questionmark")) {
+      return { imageUrl: imgUrl, matchedName: item?.name || displayName };
+    }
+  }
+  return null;
+}
 
-        ctx.fillStyle = theme.particleColor;
-        ctx.beginPath();
-        ctx.arc(px, rawY, radius, 0, Math.PI * 2);
-        ctx.fill();
+async function fetchSeriesCoverFromAniList(seriesName) {
+  const slug = safeSlug(seriesName);
+  const cached = findCachedFile(COVER_CACHE_DIR, slug);
+  if (cached) {
+    return { path: cached, source: "cover_cache" };
+  }
+  const cleanSearch = String(seriesName || "").replace(/\//g, " ").split("—")[0].split(":")[0].trim();
+  const query = `
+    query ($search: String) {
+      Media(search: $search, sort: POPULARITY_DESC) {
+        title { english romaji }
+        coverImage { extraLarge large }
       }
-      ctx.restore();
     }
-
-    function drawTopHud(shot, theme, scriptData) {
-      const seriesTag = String(
-        shot?.issue_tag ||
-          `${scriptData?.series_name || "THE MANHWA VAULT"} • ${scriptData?.year || "LORE"}`
-      ).toUpperCase();
-      const headline = String(shot?.headline || scriptData?.topic || "").toUpperCase();
-
-      ctx.save();
-      ctx.fillStyle = "rgba(5, 10, 22, 0.84)";
-      ctx.strokeStyle = theme.primary + "99";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(54, 68, W - 108, 56, 12);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = theme.secondary;
-      ctx.font = "800 24px 'Arial Black', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(seriesTag.slice(0, 52), W / 2, 97);
-
-      if (headline) {
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "900 42px Impact, 'Arial Black', sans-serif";
-        ctx.shadowColor = "rgba(0,0,0,0.9)";
-        ctx.shadowBlur = 12;
-        const hLines = wrapLines(ctx, headline, W - 110, 2);
-        hLines.forEach((line, idx) => {
-          ctx.fillText(line, W / 2, 168 + idx * 48);
-        });
-      }
-      ctx.restore();
-    }
-
-    function drawSubtitleBox(lineText, theme, timeSec) {
-      const text = String(lineText || "").trim();
-      if (!text) return;
-
-      ctx.save();
-      const boxW = W - 96;
-      const boxX = 48;
-      const boxY = 1480;
-      const boxH = 260;
-
-      ctx.fillStyle = "rgba(4, 8, 18, 0.86)";
-      ctx.strokeStyle = theme.primary + "aa";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, 22);
-      ctx.fill();
-      ctx.stroke();
-
-      // Left accent bar
-      ctx.fillStyle = theme.secondary;
-      ctx.fillRect(boxX, boxY + 22, 10, boxH - 44);
-
-      ctx.font = "800 42px 'Segoe UI', Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#f8fafc";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.95)";
-      ctx.shadowBlur = 10;
-
-      const wrapped = wrapLines(ctx, text, boxW - 76, 4);
-      const lineHeight = 52;
-      const startY = boxY + boxH / 2 - ((wrapped.length - 1) * lineHeight) / 2 + Math.sin(timeSec * 8) * 1.2;
-      wrapped.forEach((ln, i) => {
-        ctx.fillText(ln, W / 2 + 6, startY + i * lineHeight);
+  `;
+  for (const q of [seriesName, cleanSearch].filter(Boolean)) {
+    try {
+      const data = await fetchJson(ANILIST_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables: { search: q } }),
       });
-      ctx.restore();
-    }
-
-    function drawSfxStamp(sfxWord, theme, localProgress) {
-      const sfx = String(sfxWord || "").trim().toUpperCase();
-      if (!sfx) return;
-
-      const pop = Math.sin(clamp(localProgress * 2.2, 0, Math.PI));
-      if (pop <= 0.05) return;
-
-      ctx.save();
-      ctx.translate(W - 220, 320);
-      ctx.rotate(-0.14);
-      ctx.scale(0.85 + pop * 0.25, 0.85 + pop * 0.25);
-
-      ctx.fillStyle = theme.secondary;
-      ctx.strokeStyle = "#050811";
-      ctx.lineWidth = 6;
-      ctx.font = "900 54px Impact, 'Arial Black', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.strokeText(sfx, 0, 0);
-      ctx.fillText(sfx, 0, 0);
-      ctx.restore();
-    }
-
-    function renderFrameToCanvas({
-      scriptData,
-      linesData,
-      manifestData,
-      imagesMap,
-      timeSec,
-      fps = 60,
-      allowPlaceholder = false
-    }) {
-      const t = Math.max(0, Number(timeSec) || 0);
-      const theme = getTheme(scriptData?.arc_theme);
-      const shots = Array.isArray(scriptData?.shots) ? scriptData.shots : [];
-      const lineItems = Array.isArray(linesData?.lines) ? linesData.lines : [];
-
-      let activeShotIndex = 0;
-      let activeLineText = "";
-      let localProgress = 0;
-
-      if (lineItems.length > 0) {
-        const totalDur = Number(linesData?.total_duration || 0) || Math.max(8, lineItems.length * 4);
-        const clampedT = Math.min(t, totalDur);
-        let foundIdx = lineItems.length - 1;
-        for (let i = 0; i < lineItems.length; i++) {
-          const st = Number(lineItems[i]?.start ?? (i * totalDur) / lineItems.length);
-          const en = Number(lineItems[i]?.end ?? ((i + 1) * totalDur) / lineItems.length);
-          if (clampedT >= st && clampedT <= en) {
-            foundIdx = i;
-            const span = Math.max(0.05, en - st);
-            localProgress = clamp((clampedT - st) / span, 0, 1);
-            break;
-          }
-        }
-        activeShotIndex = foundIdx;
-        activeLineText = lineItems[foundIdx]?.text || scriptData?.lines?.[foundIdx] || "";
-      } else {
-        const count = Math.max(1, shots.length || scriptData?.lines?.length || 1);
-        const perShot = 4.5;
-        activeShotIndex = Math.floor(t / perShot) % count;
-        localProgress = clamp((t % perShot) / perShot, 0, 1);
-        activeLineText = scriptData?.lines?.[activeShotIndex] || "";
+      const imgUrl = data?.data?.Media?.coverImage?.extraLarge || data?.data?.Media?.coverImage?.large;
+      if (imgUrl) {
+        const downloaded = await downloadImageToFile(imgUrl, COVER_CACHE_DIR, slug);
+        return { path: downloaded, source: "anilist_series_cover" };
       }
+    } catch (err) {
+      console.warn(`[character_engine] AniList cover lookup warning (${q}): ${err.message}`);
+    }
+  }
+  return null;
+}
 
-      const shot = shots[activeShotIndex] || {
-        preset: "panelAction",
-        character_key: scriptData?.lead_character_key || "zhang_yi",
-        headline: scriptData?.topic || "",
-        issue_tag: scriptData?.series_name || "THE MANHWA VAULT",
-        sfx_word: ""
+function generateStylizedManhwaCardSvg(characterKey, entry) {
+  fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
+  const outPath = path.join(PLACEHOLDER_DIR, `${characterKey}.svg`);
+  const displayName = (entry?.display_name || titleCaseFromKey(characterKey)).toUpperCase();
+  const accent = entry?.accent_color || "#00D4FF";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
+  <rect width="900" height="1200" fill="#070d19"/>
+  <circle cx="450" cy="540" r="340" fill="${accent}" fill-opacity="0.22"/>
+  <text x="450" y="1040" font-family="Impact, Arial Black, sans-serif" font-size="52" fill="#FFFFFF" text-anchor="middle">${displayName}</text>
+</svg>`;
+  fs.writeFileSync(outPath, svg, "utf-8");
+  return outPath;
+}
+
+function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#00D4FF") {
+  fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
+  const slug = safeSlug(`${seriesName}_${year || ""}`);
+  const outPath = path.join(PLACEHOLDER_DIR, `cover_${slug}.svg`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#050b18"/>
+  <text x="540" y="960" font-family="Impact, Arial Black, sans-serif" font-size="68" fill="#FFFFFF" fill-opacity="0.16" text-anchor="middle">${String(seriesName || "THE MANHWA VAULT").toUpperCase()}</text>
+  <text x="540" y="1030" font-family="Arial Black, sans-serif" font-size="30" fill="${accent}" fill-opacity="0.32" text-anchor="middle">${String(issueTag || "").toUpperCase()}</text>
+</svg>`;
+  fs.writeFileSync(outPath, svg, "utf-8");
+  return outPath;
+}
+
+export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder, seriesName = "", leadKey = "zhang_yi") {
+  const localImages = findExistingImagesInDir(LOCAL_VAULT_DIR, characterKey);
+  if (localImages.length > 0) {
+    return {
+      character_key: characterKey,
+      display_name: entry.display_name,
+      accent_color: entry.accent_color,
+      source_layer: "layer1_local_vault",
+      primary_path: localImages[0],
+      variant_paths: localImages,
+    };
+  }
+
+  const cachedExact = findCachedFile(CHAR_CACHE_DIR, characterKey);
+  if (cachedExact) {
+    return {
+      character_key: characterKey,
+      display_name: entry.display_name,
+      accent_color: entry.accent_color,
+      source_layer: "layer2_cache",
+      primary_path: cachedExact,
+      variant_paths: [cachedExact],
+    };
+  }
+
+  try {
+    const aniHit = await resolveViaAniListCharacter(entry.display_name);
+    if (aniHit?.imageUrl) {
+      const downloaded = await downloadImageToFile(aniHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+      return {
+        character_key: characterKey,
+        display_name: entry.display_name,
+        accent_color: entry.accent_color,
+        source_layer: "layer2_anilist_api",
+        matched_name: aniHit.matchedName,
+        primary_path: downloaded,
+        variant_paths: [downloaded],
       };
-
-      let shakeX = 0;
-      let shakeY = 0;
-      if (localProgress < 0.14 && (shot.preset === "comicSplash" || shot.preset === "characterClash")) {
-        const mag = (1 - localProgress / 0.14) * 10;
-        shakeX = Math.sin(t * 65) * mag;
-        shakeY = Math.cos(t * 73) * mag;
-      }
-
-      ctx.save();
-      ctx.translate(shakeX, shakeY);
-
-      drawAnimeBackdrop(theme, t, activeShotIndex, shot.preset);
-
-      const shotScene = Array.isArray(manifestData?.shot_scenes)
-        ? manifestData.shot_scenes.find((s) => Number(s.shot_index) === activeShotIndex)
-        : null;
-      const charKey = shot.character_key || scriptData?.lead_character_key || "zhang_yi";
-      const charInfo = manifestData?.characters?.[charKey];
-      const chosenPath =
-        shotScene?.image_path ||
-        charInfo?.variant_paths?.[activeShotIndex % Math.max(1, (charInfo?.variant_paths || []).length)] ||
-        charInfo?.primary_path ||
-        "";
-
-      const mainImg = imagesMap.get(chosenPath) || imagesMap.get(charInfo?.primary_path) || null;
-
-      if (shot.preset === "characterClash" && shot.secondary_character_key) {
-        const secInfo = manifestData?.characters?.[shot.secondary_character_key];
-        const secPath = secInfo?.primary_path || chosenPath;
-        const secImg = imagesMap.get(secPath) || mainImg;
-        drawSceneImageCover(
-          mainImg,
-          { x: 54, y: 270, w: W - 108, h: 560 },
-          t,
-          activeShotIndex,
-          localProgress,
-          shot.preset
-        );
-        drawSceneImageCover(
-          secImg,
-          { x: 54, y: 855, w: W - 108, h: 560 },
-          t + 0.7,
-          activeShotIndex + 1,
-          localProgress,
-          shot.preset
-        );
-      } else {
-        drawSceneImageCover(
-          mainImg,
-          { x: 54, y: 270, w: W - 108, h: 1145 },
-          t,
-          activeShotIndex,
-          localProgress,
-          shot.preset
-        );
-      }
-
-      drawParticles(theme, t, activeShotIndex);
-      drawTopHud(shot, theme, scriptData);
-      drawSfxStamp(shot.sfx_word, theme, localProgress);
-      drawSubtitleBox(activeLineText, theme, t);
-
-      // Subtle watermark in corner
-      ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
-      ctx.font = "700 22px 'Arial Black', sans-serif";
-      ctx.textAlign = "right";
-      ctx.fillText("@ManhwaVaultDaily", W - 56, 1790);
-
-      ctx.restore();
     }
+  } catch (err) {
+    console.warn(`[character_engine] AniList API warning (${entry.display_name}): ${err.message}`);
+  }
 
-    function renderCoverToJpeg({ scriptData, manifestData, imagesMap }) {
-      const theme = getTheme(scriptData?.arc_theme);
-      const leadKey = scriptData?.lead_character_key || "zhang_yi";
-      const leadInfo = manifestData?.characters?.[leadKey];
-      const coverPath =
-        manifestData?.cover_path ||
-        leadInfo?.variant_paths?.[0] ||
-        leadInfo?.primary_path ||
-        "";
-      const bgImg = imagesMap.get(coverPath) || imagesMap.get(leadInfo?.primary_path) || null;
-
-      ctx.clearRect(0, 0, W, H);
-      drawAnimeBackdrop(theme, 1.2, 0, "comicSplash");
-
-      if (bgImg && bgImg.width > 0 && bgImg.height > 0) {
-        const scale = Math.max(W / bgImg.width, H / bgImg.height);
-        const dw = bgImg.width * scale * 1.06;
-        const dh = bgImg.height * scale * 1.06;
-        ctx.save();
-        ctx.globalAlpha = 0.78;
-        ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-        ctx.restore();
-      }
-
-      // Top and bottom dark gradients so text pops cleanly
-      const topGrad = ctx.createLinearGradient(0, 0, 0, 560);
-      topGrad.addColorStop(0, "rgba(2, 6, 23, 0.94)");
-      topGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
-      ctx.fillStyle = topGrad;
-      ctx.fillRect(0, 0, W, 560);
-
-      const botGrad = ctx.createLinearGradient(0, 1180, 0, H);
-      botGrad.addColorStop(0, "rgba(2, 6, 23, 0)");
-      botGrad.addColorStop(1, "rgba(2, 6, 23, 0.96)");
-      ctx.fillStyle = botGrad;
-      ctx.fillRect(0, 1180, W, H - 1180);
-
-      // Top vault header pill
-      ctx.fillStyle = theme.secondary;
-      ctx.beginPath();
-      ctx.roundRect(140, 110, W - 280, 68, 16);
-      ctx.fill();
-
-      ctx.fillStyle = "#040711";
-      ctx.font = "900 32px Impact, 'Arial Black', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("THE MANHWA VAULT", W / 2, 145);
-
-      // Bold thumbnail hook in center-lower focal zone
-      const hookText = String(
-        scriptData?.thumbnail_hook ||
-          scriptData?.redacted_stamp ||
-          scriptData?.topic ||
-          "DARK LORE UNLOCKED"
-      ).toUpperCase();
-
-      ctx.font = "900 96px Impact, 'Arial Black', sans-serif";
-      const hookLines = wrapLines(ctx, hookText, W - 120, 3);
-      const startY = 1360;
-      hookLines.forEach((ln, idx) => {
-        const y = startY + idx * 110;
-        ctx.lineWidth = 16;
-        ctx.strokeStyle = "#030712";
-        ctx.strokeText(ln, W / 2, y);
-        ctx.fillStyle = idx === 0 ? theme.secondary : "#ffffff";
-        ctx.fillText(ln, W / 2, y);
-      });
-
-      // Series & Part badge at bottom
-      const partLabel = `${scriptData?.series_name || "MANHWA VAULT"} • ${scriptData?.part || "PART 1"}`.toUpperCase();
-      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-      ctx.strokeStyle = theme.primary;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(70, 1715, W - 140, 74, 14);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "800 30px 'Arial Black', sans-serif";
-      ctx.fillText(partLabel.slice(0, 44), W / 2, 1753);
-
-      return canvas.toDataURL("image/jpeg", 0.88);
+  try {
+    const jikanHit = await resolveViaJikanCharacter(entry.display_name);
+    if (jikanHit?.imageUrl) {
+      const downloaded = await downloadImageToFile(jikanHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+      return {
+        character_key: characterKey,
+        display_name: entry.display_name,
+        accent_color: entry.accent_color,
+        source_layer: "layer2_jikan_mal",
+        matched_name: jikanHit.matchedName,
+        primary_path: downloaded,
+        variant_paths: [downloaded],
+      };
     }
+  } catch (err) {
+    console.warn(`[character_engine] Jikan API warning (${entry.display_name}): ${err.message}`);
+  }
 
-    window.__VAULT_COMPOSITOR__ = {
-      renderFrameToCanvas,
-      renderCoverToJpeg
+  const vaultScenes = findAnyVaultScenes(leadKey);
+  if (vaultScenes.length > 0) {
+    return {
+      character_key: characterKey,
+      display_name: entry.display_name,
+      accent_color: entry.accent_color,
+      source_layer: "layer1_shared_vault_scenes",
+      primary_path: vaultScenes[0],
+      variant_paths: vaultScenes,
     };
-  </script>
-</body>
-</html>
+  }
+
+  const cardPath = generateStylizedManhwaCardSvg(characterKey, entry);
+  return {
+    character_key: characterKey,
+    display_name: entry.display_name,
+    accent_color: entry.accent_color,
+    source_layer: allowPlaceholder ? "offline_test_placeholder" : "layer3_manhwa_stylized_card",
+    primary_path: cardPath,
+    variant_paths: [cardPath],
+  };
+}
+
+export async function resolveEpisodeAssets({
+  scriptData,
+  outManifestPath = path.join(ROOT_DIR, "data", "assets_manifest.json"),
+  allowPlaceholder = false,
+}) {
+  let registry = {};
+  if (fs.existsSync(REGISTRY_PATH)) {
+    const registryRaw = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
+    registry = registryRaw.characters || {};
+  }
+
+  const seriesName = scriptData.series_name || scriptData.seriesName || "The Manhwa Vault";
+  const leadKey = String(scriptData.lead_character_key || "zhang_yi").trim() || "zhang_yi";
+  const requiredKeys = new Set();
+  for (const k of scriptData.allowed_character_keys || []) {
+    if (k) requiredKeys.add(String(k));
+  }
+  for (const shot of scriptData.shots || []) {
+    if (shot?.character_key) requiredKeys.add(String(shot.character_key));
+    if (shot?.secondary_character_key) requiredKeys.add(String(shot.secondary_character_key));
+  }
+  requiredKeys.add(leadKey);
+
+  const resolvedCharacters = {};
+  for (const key of requiredKeys) {
+    const dynamicMeta = scriptData.character_metadata?.[key] || {};
+    const rawDisplay = dynamicMeta.display_name || titleCaseFromKey(key);
+    const entry = registry[key] || {
+      display_name: rawDisplay,
+      fandom_page: dynamicMeta.fandom_page || replaceSubstr(rawDisplay, " ", "_"),
+      base_character_key: dynamicMeta.base_character_key || key,
+      accent_color: dynamicMeta.accent_color || "#00D4FF",
+      aliases: dynamicMeta.aliases || [],
+    };
+    resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder, seriesName, leadKey);
+  }
+
+  const shots = Array.isArray(scriptData.shots) ? scriptData.shots : [];
+  const shotScenes = shots.map((shot, idx) => {
+    const cKey = shot?.character_key || leadKey || Array.from(requiredKeys)[0] || "zhang_yi";
+    const pool = resolvedCharacters[cKey]?.variant_paths || [];
+    const chosenPath = pool.length > 0 ? pool[idx % pool.length] : "";
+    return {
+      shot_index: idx,
+      character_key: cKey,
+      image_path: chosenPath,
+    };
+  });
+
+  const year = scriptData.year || "";
+  const issueTag = scriptData.shots?.[0]?.issue_tag || `${seriesName.toUpperCase()} • ${year || "MANHWA VAULT"}`;
+
+  let coverInfo = null;
+  if (!allowPlaceholder) {
+    try {
+      coverInfo = await fetchSeriesCoverFromAniList(seriesName);
+    } catch (err) {
+      console.warn(`[character_engine] Cover lookup warning: ${err.message}`);
+    }
+  }
+
+  if (!coverInfo) {
+    const leadAccent = resolvedCharacters[leadKey]?.accent_color || "#00D4FF";
+    const fallbackCover = generateCoverPlaceholderSvg(seriesName, year, issueTag, leadAccent);
+    coverInfo = { path: fallbackCover, source: "themed_backdrop_fallback" };
+  }
+
+  const manifest = {
+    generated_at: new Date().toISOString(),
+    series_name: seriesName,
+    cover_path: coverInfo.path,
+    cover_source: coverInfo.source,
+    characters: resolvedCharacters,
+    shot_scenes: shotScenes,
+  };
+
+  if (outManifestPath) {
+    fs.mkdirSync(path.dirname(outManifestPath), { recursive: true });
+    fs.writeFileSync(outManifestPath, JSON.stringify(manifest, null, 2), "utf-8");
+  }
+
+  return manifest;
+}
+
+function parseCliArgs(argv) {
+  const args = {
+    script: path.join(ROOT_DIR, "data", "script.json"),
+    out: path.join(ROOT_DIR, "data", "assets_manifest.json"),
+    allowPlaceholder: false,
+    testCharacter: "",
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === "--script" && argv[i + 1]) {
+      args.script = path.resolve(ROOT_DIR, argv[++i]);
+    } else if (token === "--out" && argv[i + 1]) {
+      args.out = path.resolve(ROOT_DIR, argv[++i]);
+    } else if (token === "--allow-placeholder") {
+      args.allowPlaceholder = true;
+    } else if (token === "--test-character" && argv[i + 1]) {
+      args.testCharacter = String(argv[++i]).trim();
+    }
+  }
+  return args;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  (async () => {
+    const args = parseCliArgs(process.argv.slice(2));
+    if (args.testCharacter) {
+      const registryRaw = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
+      const registry = registryRaw.characters || {};
+      const entry = registry[args.testCharacter] || {
+        display_name: titleCaseFromKey(args.testCharacter),
+        accent_color: "#00D4FF",
+      };
+      const res = await resolveSingleCharacter(args.testCharacter, entry, registry, args.allowPlaceholder);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+
+    if (!fs.existsSync(args.script)) {
+      console.error(`[character_engine] Script file not found: ${args.script}`);
+      process.exit(1);
+    }
+    const scriptData = JSON.parse(fs.readFileSync(args.script, "utf-8"));
+    const manifest = await resolveEpisodeAssets({
+      scriptData,
+      outManifestPath: args.out,
+      allowPlaceholder: args.allowPlaceholder,
+    });
+    console.log(
+      `[character_engine] Resolved ${Object.keys(manifest.characters).length} character(s) and cover (${manifest.cover_source}) -> ${args.out}`
+    );
+  })().catch((err) => {
+    console.error(`[character_engine] Fatal error: ${err.message}`);
+    process.exit(1);
+  });
+}
