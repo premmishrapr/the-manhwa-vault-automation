@@ -14,10 +14,13 @@ REGISTRY_PATH = ROOT_DIR / "assets" / "character_registry.json"
 PUBLISHED_PATH = ROOT_DIR / "published.json"
 SCRIPT_OUT_PATH = ROOT_DIR / "data" / "script.json"
 LINES_OUT_PATH = ROOT_DIR / "data" / "lines.json"
+VEDGEN_PLAN_PATH = ROOT_DIR / "data" / "vedgen_plan.json"
 AUDIO_OUT_PATH = ROOT_DIR / "audio" / "mix.m4a"
 MANIFEST_OUT_PATH = ROOT_DIR / "data" / "assets_manifest.json"
 VIDEO_OUT_PATH = ROOT_DIR / "output" / "short.mp4"
 THUMB_OUT_PATH = ROOT_DIR / "output" / "thumbnail.jpg"
+SCENE_GEN_SCRIPT_PATH = ROOT_DIR / "scripts" / "generate_vault_scenes.py"
+VEDGEN_BRIDGE_SCRIPT_PATH = ROOT_DIR / "vedgen_bridge.py"
 
 
 class _FallbackUSEastern(tzinfo):
@@ -1184,6 +1187,40 @@ def main():
     if synthetic_voice:
         voice_cmd.append("--synthetic")
     run_subprocess(voice_cmd, "voice synthesis & mastering")
+
+    # 1.5 Generate Scene Keyframes & vedGen Storyboard Motion Plan
+    lead_char_key = str(script_data.get("lead_character_key") or "zhang_yi").strip() or "zhang_yi"
+    if SCENE_GEN_SCRIPT_PATH.exists():
+        try:
+            run_subprocess(
+                [
+                    sys.executable,
+                    str(SCENE_GEN_SCRIPT_PATH),
+                    "--character",
+                    lead_char_key,
+                    "--out-dir",
+                    str(ROOT_DIR / "assets" / "characters"),
+                ],
+                "generate anime scene keyframes",
+            )
+        except Exception as exc:
+            print(f"[orchestrate] WARN scene generator skipped: {exc}", flush=True)
+
+    if VEDGEN_BRIDGE_SCRIPT_PATH.exists():
+        try:
+            run_subprocess(
+                [
+                    sys.executable,
+                    str(VEDGEN_BRIDGE_SCRIPT_PATH),
+                    "--script",
+                    str(SCRIPT_OUT_PATH),
+                    "--out",
+                    str(VEDGEN_PLAN_PATH),
+                ],
+                "vedGen storyboard & scene motion bridge",
+            )
+        except Exception as exc:
+            print(f"[orchestrate] WARN vedgen bridge skipped: {exc}", flush=True)
 
     # 2. 3-Layer Canonical Character Art Resolution
     env_flag = os.environ.copy()
