@@ -2,9 +2,11 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -191,12 +193,37 @@ def _wait_cooldown(rate_state: dict, has_api_key: bool) -> None:
         time.sleep(wait_s)
 
 
+def _select_recycled_shot(
+    shots_dir: Path,
+    out_path: Path,
+    saved_shots: list[Path] | None,
+    recycle_index: int,
+) -> Path | None:
+    """Pick an existing generated shot from this run to reuse when a shot fails."""
+    if saved_shots is not None:
+        candidates = [
+            p for p in saved_shots
+            if p != out_path and p.is_file() and p.stat().st_size > 0
+        ]
+    else:
+        candidates = sorted(
+            p for p in shots_dir.glob("shot_*.jpg")
+            if p != out_path and p.is_file() and p.stat().st_size > 0
+        )
+    if not candidates:
+        return None
+    return candidates[recycle_index % len(candidates)]
+
+
 def fetch_pollinations_shot(
     prompt: str,
     seed: int,
     out_path: Path,
     rate_state: dict,
     timeout_sec: int = 75,
+    *,
+    saved_shots: list[Path] | None = None,
+    recycle_index: int = 0,
 ) -> str:
     """Download a 1080x1920 anime frame from Pollinations.ai (flux with turbo fallback)."""
     encoded = urllib.parse.quote(prompt, safe="")
@@ -245,6 +272,8 @@ def fetch_pollinations_shot(
                         f"({model}, attempt {attempt}/{attempts}, HTTP {exc.code}); retry in {wait_s:.0f}s",
                         flush=True,
                     )
+                    if has_api_key:
+                        time.sleep(min(wait_s, 15.0))
                 else:
                     print(
                         f"[generate_anime_shots] WARN {out_path.name} ({model}, attempt {attempt}/{attempts}): HTTP {exc.code}",
@@ -252,7 +281,7 @@ def fetch_pollinations_shot(
                     )
                     if has_api_key:
                         time.sleep(3.0 * attempt)
-            except (urllib.error.URLError, TimeoutError, RuntimeError, OSError) as exc:
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, RuntimeError, OSError) as exc:
                 last_err = exc
                 print(
                     f"[generate_anime_shots] WARN {out_path.name} ({model}, attempt {attempt}/{attempts}): {exc}",
@@ -260,6 +289,17 @@ def fetch_pollinations_shot(
                 )
                 if has_api_key:
                     time.sleep(3.0 * attempt)
+
+    donor = _select_recycled_shot(out_path.parent, out_path, saved_shots, recycle_index)
+    if donor is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(donor, out_path)
+        print(
+            f"[generate_anime_shots] WARN All Pollinations attempts failed for {out_path.name} ({last_err}); "
+            f"reusing saved shot {donor.name} -> {out_path.name}",
+            flush=True,
+        )
+        return f"recycled:{donor.name}"
 
     raise RuntimeError(f"All Pollinations attempts failed for {out_path.name}: {last_err}")
 
@@ -293,6 +333,8 @@ def generate_episode_shots(
 
     shot_scenes = []
     char_shot_paths = {}
+    saved_shots = []
+    recycle_index = 0
     rate_state = {"next_ts": 0.0}
 
     for idx, shot in enumerate(shots):
@@ -303,14 +345,35 @@ def generate_episode_shots(
 
         print(f"[generate_anime_shots] Generating shot_{idx}.jpg (preset={shot.get('preset', 'panelAction')})...", flush=True)
         try:
-            model_used = fetch_pollinations_shot(prompt, seed, out_path, rate_state)
+            model_used = fetch_pollinations_shot(
+                prompt,
+                seed,
+                out_path,
+                rate_state,
+                saved_shots=saved_shots,
+                recycle_index=recycle_index,
+            )
+            if model_used.startswith("recycled:"):
+                recycle_index += 1
+            else:
+                saved_shots.append(out_path)
         except Exception as exc:
-            if not allow_fallback:
+            donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
+            if donor is not None:
+                recycle_index += 1
+                shutil.copyfile(donor, out_path)
+                model_used = f"recycled:{donor.name}"
+                print(
+                    f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
+                    flush=True,
+                )
+            elif allow_fallback:
+                print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
+                accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
+                render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
+                model_used = "procedural-fallback"
+            else:
                 raise
-            print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
-            accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-            render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
-            model_used = "procedural-fallback"
 
         abs_path = str(out_path.resolve())
         print(
