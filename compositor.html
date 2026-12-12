@@ -109,9 +109,13 @@
       }));
 
       const canvas = document.getElementById("stage");
-      const ctx = canvas.getContext("2d", { alpha: false });
-      window.canvas = canvas;
-      window.ctx = ctx;
+      const ctx = canvas ? canvas.getContext("2d", { alpha: false }) : null;
+      if (canvas) {
+        window.canvas = canvas;
+      }
+      if (ctx) {
+        window.ctx = ctx;
+      }
 
       const state = {
         initialized: false,
@@ -156,6 +160,7 @@
         pCanvas.width = 24;
         pCanvas.height = 24;
         const pCtx = pCanvas.getContext("2d");
+        if (!pCtx) return null;
         pCtx.clearRect(0, 0, 24, 24);
         pCtx.fillStyle = dotColor;
         pCtx.globalAlpha = 0.13;
@@ -1059,7 +1064,7 @@
       };
 
       window.renderFrameToJpeg = function (timeSec, quality) {
-        if (!state.initialized || !ctx) {
+        if (!state.initialized || !ctx || !canvas) {
           throw new Error("Compositor not initialized");
         }
         const t = clamp(Number(timeSec) || 0, 0, state.totalDuration);
@@ -1086,7 +1091,7 @@
       };
 
       window.renderCoverToJpeg = function (quality) {
-        if (!state.initialized || !ctx) {
+        if (!state.initialized || !ctx || !canvas) {
           throw new Error("Compositor not initialized");
         }
         const pal = state.palette;
