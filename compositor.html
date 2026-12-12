@@ -102,12 +102,12 @@
       const canvas = document.getElementById("stage");
       const ctx = canvas.getContext("2d", { alpha: false });
 
-      const PARTICLES = Array.from({ length: 34 }, (_, i) => ({
+      const PARTICLES = Array.from({ length: 38 }, (_, i) => ({
         xSeed: ((i * 73) % 1000) / 1000,
         ySeed: ((i * 137) % 1000) / 1000,
         r: 2 + (i % 4) * 1.4,
-        speedY: 28 + (i % 5) * 14,
-        driftX: 14 + (i % 4) * 8,
+        speedY: 32 + (i % 5) * 15,
+        driftX: 16 + (i % 4) * 9,
         phase: i * 0.7
       }));
 
@@ -121,6 +121,7 @@
         palette: ARC_PALETTES.cosmic_infinity,
         coverImg: null,
         characterImages: {},
+        shotSceneImages: {},
         characterMeta: {},
         halftonePattern: null
       };
@@ -250,7 +251,6 @@
         ctx.rect(px, py, panelW, panelH);
         ctx.clip();
 
-        // Subtle warm/cold anime lighting shift
         const warmth = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + shotIdx);
         const warmGlow = ctx.createRadialGradient(
           px + panelW * 0.25,
@@ -260,12 +260,11 @@
           py + panelH * 0.65,
           panelW * 0.75
         );
-        warmGlow.addColorStop(0, `rgba(251, 146, 60, ${0.08 + warmth * 0.08})`);
+        warmGlow.addColorStop(0, `rgba(251, 146, 60, ${0.09 + warmth * 0.08})`);
         warmGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = warmGlow;
         ctx.fillRect(px, py, panelW, panelH);
 
-        // Smooth drifting snow / ash motes for anime depth
         for (let i = 0; i < PARTICLES.length; i++) {
           const p = PARTICLES[i];
           const xBase = px + p.xSeed * panelW;
@@ -273,7 +272,7 @@
           const yRaw = ((p.ySeed * panelH + timeSec * p.speedY) % (panelH + 40)) - 20;
           const y = py + yRaw;
           ctx.fillStyle = i % 4 === 0 ? pal.gold : "#E0F2FE";
-          ctx.globalAlpha = 0.22 + (i % 3) * 0.08;
+          ctx.globalAlpha = 0.24 + (i % 3) * 0.08;
           ctx.beginPath();
           ctx.arc(x, y, p.r, 0, Math.PI * 2);
           ctx.fill();
@@ -293,7 +292,7 @@
 
         if (state.coverImg) {
           ctx.save();
-          ctx.globalAlpha = 0.24;
+          ctx.globalAlpha = 0.26;
           const bgZoom = 1.08 + globalProg * 0.08;
           const bgPanX = Math.sin(timeSec * 0.25) * 18;
           const bgPanY = -globalProg * 28;
@@ -337,6 +336,9 @@
       }
 
       function getCharacterImage(charKey, shotIdx) {
+        if (state.shotSceneImages && state.shotSceneImages[shotIdx]) {
+          return state.shotSceneImages[shotIdx];
+        }
         const imgs = state.characterImages[charKey];
         if (!imgs || imgs.length === 0) return null;
         return imgs[shotIdx % imgs.length];
@@ -546,17 +548,17 @@
           drawComicStrokeText("VS", 0, 2, `900 38px ${FONT_COMIC}`, pal.gold, "#000000", 6, "center");
           ctx.restore();
         } else {
-          let zoom = 1.04 + shotProg * 0.12 + punchZoom;
-          let panX = Math.sin(shotIdx * 1.7 + shotProg * 1.2) * 18;
-          let panY = -shotProg * 16 + breathe * 0.45;
+          let zoom = 1.04 + shotProg * 0.13 + punchZoom;
+          let panX = Math.sin(shotIdx * 1.7 + shotProg * 1.2) * 20;
+          let panY = -shotProg * 18 + breathe * 0.45;
 
           if (shot.preset === "comicSplash") {
-            zoom = 1.02 + shotProg * 0.16 + punchZoom;
+            zoom = 1.03 + shotProg * 0.17 + punchZoom;
           } else if (shot.preset === "cliffhangerPanel") {
-            zoom = 1.06 + shotProg * 0.18 + punchZoom;
-            panY = -shotProg * 24 + breathe * 0.45;
+            zoom = 1.06 + shotProg * 0.19 + punchZoom;
+            panY = -shotProg * 26 + breathe * 0.45;
           } else if (shot.preset === "originFlashback") {
-            zoom = 1.12 - shotProg * 0.07 + punchZoom;
+            zoom = 1.13 - shotProg * 0.08 + punchZoom;
           }
 
           if (primaryImg) {
@@ -581,9 +583,8 @@
           drawAnimeAtmosphere(px, py, panelW, panelH, timeSec, shotIdx);
         }
 
-        // Smooth shot cross-fade entry so cuts feel fluid like anime transitions
-        if (shotIdx > 0 && localTime < 0.22) {
-          const fadeAlpha = (1 - easeOutCubic(localTime / 0.22)) * 0.38;
+        if (shotIdx > 0 && localTime < 0.20) {
+          const fadeAlpha = (1 - easeOutCubic(localTime / 0.20)) * 0.34;
           ctx.fillStyle = "#04060C";
           ctx.globalAlpha = fadeAlpha;
           ctx.fillRect(px, py, panelW, panelH);
@@ -1027,6 +1028,7 @@
         const imagesCfg = config.images || {};
         state.coverImg = imagesCfg.cover ? await loadImage(imagesCfg.cover) : null;
         state.characterImages = {};
+        state.shotSceneImages = {};
 
         const charImgEntries = Object.entries(imagesCfg.characters || {});
         for (const [charKey, dataUrls] of charImgEntries) {
@@ -1035,10 +1037,21 @@
           state.characterImages[charKey] = loaded.filter(Boolean);
         }
 
+        const shotScenesArr = Array.isArray(imagesCfg.shotScenes) ? imagesCfg.shotScenes : [];
+        for (const sc of shotScenesArr) {
+          if (sc && sc.dataUrl) {
+            const img = await loadImage(sc.dataUrl);
+            if (img) {
+              state.shotSceneImages[Number(sc.shot_index)] = img;
+            }
+          }
+        }
+
         state.initialized = true;
         return {
           ok: true,
           charactersLoaded: Object.keys(state.characterImages).length,
+          shotScenesLoaded: Object.keys(state.shotSceneImages).length,
           totalDuration: state.totalDuration
         };
       };
@@ -1067,7 +1080,7 @@
         drawViralCaptions(line, t);
         drawBottomBrandStrip();
 
-        return canvas.toDataURL("image/jpeg", quality || 0.90);
+        return canvas.toDataURL("image/jpeg", quality || 0.85);
       };
 
       window.renderCoverToJpeg = function (quality) {
@@ -1168,7 +1181,7 @@
         ctx.fillText(`${seriesTitle} (${script.year || "MANHWA VAULT"})`.slice(0, 36), WIDTH / 2, ry + 34);
         ctx.restore();
 
-        return canvas.toDataURL("image/jpeg", quality || 0.92);
+        return canvas.toDataURL("image/jpeg", quality || 0.94);
       };
     })();
   </script>
