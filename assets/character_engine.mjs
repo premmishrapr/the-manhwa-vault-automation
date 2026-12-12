@@ -24,72 +24,38 @@ function replaceSubstr(text, target, replacement) {
 }
 
 function safeSlug(value) {
-  const cleaned = String(value || "episode").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const cleaned = String(value || "episode")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   return cleaned || "episode";
 }
 
 function titleCaseFromKey(key) {
-  return String(key || "character")
-    .split("_")
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ") || "Character";
+  return (
+    String(key || "character")
+      .split("_")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ") || "Character"
+  );
 }
 
-function isVariantFileName(fileName, baseKey) {
-  const lower = String(fileName || "").toLowerCase();
-  const prefix = String(baseKey || "").toLowerCase() + "_";
-  if (!lower.startsWith(prefix)) return false;
-
-  const matchedExt = IMAGE_EXTENSIONS.find((ext) => lower.endsWith(ext));
-  if (!matchedExt) return false;
-
-  const middle = lower.slice(prefix.length, lower.length - matchedExt.length);
-  return /^\d+$/.test(middle);
+function shouldUseLocalSamples() {
+  return String(process.env.ALLOW_SAMPLE_IMAGES || "").trim().toLowerCase() === "true";
 }
 
 function findExistingImagesInDir(dir, baseKey) {
+  if (!shouldUseLocalSamples()) return [];
   if (!fs.existsSync(dir)) return [];
-  const primary = [];
-  const variants = [];
-
+  const out = [];
   for (const ext of IMAGE_EXTENSIONS) {
     const exactPath = path.join(dir, `${baseKey}${ext}`);
     if (fs.existsSync(exactPath) && fs.statSync(exactPath).size > 0) {
-      primary.push(exactPath);
+      out.push(exactPath);
     }
   }
-
-  const files = fs.readdirSync(dir).sort();
-  for (const file of files) {
-    if (isVariantFileName(file, baseKey)) {
-      const full = path.join(dir, file);
-      if (fs.statSync(full).size > 0) {
-        variants.push(full);
-      }
-    }
-  }
-
-  return [...primary, ...variants];
-}
-
-function findAnyVaultScenes(leadKey = "zhang_yi") {
-  if (!fs.existsSync(LOCAL_VAULT_DIR)) return [];
-  const leadScenes = findExistingImagesInDir(LOCAL_VAULT_DIR, leadKey);
-  if (leadScenes.length > 0) return leadScenes;
-
-  const allFiles = fs.readdirSync(LOCAL_VAULT_DIR).sort();
-  const found = [];
-  for (const file of allFiles) {
-    const lower = file.toLowerCase();
-    if (IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-      const full = path.join(LOCAL_VAULT_DIR, file);
-      if (fs.statSync(full).size > 1024) {
-        found.push(full);
-      }
-    }
-  }
-  return found;
+  return out;
 }
 
 function findCachedFile(dir, slug) {
@@ -232,34 +198,50 @@ async function fetchSeriesCoverFromAniList(seriesName) {
   return null;
 }
 
-function generateStylizedManhwaCardSvg(characterKey, entry) {
+function generateLiveMotionAnchorSvg(characterKey, entry) {
   fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
-  const outPath = path.join(PLACEHOLDER_DIR, `${characterKey}.svg`);
+  const outPath = path.join(PLACEHOLDER_DIR, `${characterKey}_live_anchor.svg`);
   const displayName = (entry?.display_name || titleCaseFromKey(characterKey)).toUpperCase();
-  const accent = entry?.accent_color || "#00D4FF";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
-  <rect width="900" height="1200" fill="#070d19"/>
-  <circle cx="450" cy="540" r="340" fill="${accent}" fill-opacity="0.22"/>
-  <text x="450" y="1040" font-family="Impact, Arial Black, sans-serif" font-size="52" fill="#FFFFFF" text-anchor="middle">${displayName}</text>
+  const accent = entry?.accent_color || "#38BDF8";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#050b18"/>
+      <stop offset="55%" stop-color="#0d1b33"/>
+      <stop offset="100%" stop-color="#040711"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#sky)"/>
+  <rect width="1080" height="1920" fill="url(#core)"/>
+  <g stroke="${accent}" stroke-opacity="0.22" stroke-width="3">
+    <circle cx="540" cy="860" r="240" fill="none"/>
+    <circle cx="540" cy="860" r="390" fill="none"/>
+  </g>
+  <text x="540" y="1540" font-family="Impact, Arial Black, sans-serif" font-size="56" fill="#FFFFFF" fill-opacity="0.22" text-anchor="middle">${displayName}</text>
 </svg>`;
   fs.writeFileSync(outPath, svg, "utf-8");
   return outPath;
 }
 
-function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#00D4FF") {
+function generateCoverPlaceholderSvg(seriesName, year, issueTag, accent = "#38BDF8") {
   fs.mkdirSync(PLACEHOLDER_DIR, { recursive: true });
   const slug = safeSlug(`${seriesName}_${year || ""}`);
   const outPath = path.join(PLACEHOLDER_DIR, `cover_${slug}.svg`);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
   <rect width="1080" height="1920" fill="#050b18"/>
-  <text x="540" y="960" font-family="Impact, Arial Black, sans-serif" font-size="68" fill="#FFFFFF" fill-opacity="0.16" text-anchor="middle">${String(seriesName || "THE MANHWA VAULT").toUpperCase()}</text>
-  <text x="540" y="1030" font-family="Arial Black, sans-serif" font-size="30" fill="${accent}" fill-opacity="0.32" text-anchor="middle">${String(issueTag || "").toUpperCase()}</text>
+  <circle cx="540" cy="820" r="420" fill="${accent}" fill-opacity="0.18"/>
+  <text x="540" y="960" font-family="Impact, Arial Black, sans-serif" font-size="68" fill="#FFFFFF" fill-opacity="0.18" text-anchor="middle">${String(seriesName || "THE MANHWA VAULT").toUpperCase()}</text>
+  <text x="540" y="1030" font-family="Arial Black, sans-serif" font-size="30" fill="${accent}" fill-opacity="0.35" text-anchor="middle">${String(issueTag || "").toUpperCase()}</text>
 </svg>`;
   fs.writeFileSync(outPath, svg, "utf-8");
   return outPath;
 }
 
-export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder, seriesName = "", leadKey = "zhang_yi") {
+export async function resolveSingleCharacter(characterKey, entry, registry, allowPlaceholder, seriesName = "") {
   const localImages = findExistingImagesInDir(LOCAL_VAULT_DIR, characterKey);
   if (localImages.length > 0) {
     return {
@@ -284,62 +266,52 @@ export async function resolveSingleCharacter(characterKey, entry, registry, allo
     };
   }
 
-  try {
-    const aniHit = await resolveViaAniListCharacter(entry.display_name);
-    if (aniHit?.imageUrl) {
-      const downloaded = await downloadImageToFile(aniHit.imageUrl, CHAR_CACHE_DIR, characterKey);
-      return {
-        character_key: characterKey,
-        display_name: entry.display_name,
-        accent_color: entry.accent_color,
-        source_layer: "layer2_anilist_api",
-        matched_name: aniHit.matchedName,
-        primary_path: downloaded,
-        variant_paths: [downloaded],
-      };
+  if (!allowPlaceholder) {
+    try {
+      const aniHit = await resolveViaAniListCharacter(entry.display_name);
+      if (aniHit?.imageUrl) {
+        const downloaded = await downloadImageToFile(aniHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+        return {
+          character_key: characterKey,
+          display_name: entry.display_name,
+          accent_color: entry.accent_color,
+          source_layer: "layer2_anilist_api",
+          matched_name: aniHit.matchedName,
+          primary_path: downloaded,
+          variant_paths: [downloaded],
+        };
+      }
+    } catch (err) {
+      console.warn(`[character_engine] AniList API warning (${entry.display_name}): ${err.message}`);
     }
-  } catch (err) {
-    console.warn(`[character_engine] AniList API warning (${entry.display_name}): ${err.message}`);
-  }
 
-  try {
-    const jikanHit = await resolveViaJikanCharacter(entry.display_name);
-    if (jikanHit?.imageUrl) {
-      const downloaded = await downloadImageToFile(jikanHit.imageUrl, CHAR_CACHE_DIR, characterKey);
-      return {
-        character_key: characterKey,
-        display_name: entry.display_name,
-        accent_color: entry.accent_color,
-        source_layer: "layer2_jikan_mal",
-        matched_name: jikanHit.matchedName,
-        primary_path: downloaded,
-        variant_paths: [downloaded],
-      };
+    try {
+      const jikanHit = await resolveViaJikanCharacter(entry.display_name);
+      if (jikanHit?.imageUrl) {
+        const downloaded = await downloadImageToFile(jikanHit.imageUrl, CHAR_CACHE_DIR, characterKey);
+        return {
+          character_key: characterKey,
+          display_name: entry.display_name,
+          accent_color: entry.accent_color,
+          source_layer: "layer2_jikan_mal",
+          matched_name: jikanHit.matchedName,
+          primary_path: downloaded,
+          variant_paths: [downloaded],
+        };
+      }
+    } catch (err) {
+      console.warn(`[character_engine] Jikan API warning (${entry.display_name}): ${err.message}`);
     }
-  } catch (err) {
-    console.warn(`[character_engine] Jikan API warning (${entry.display_name}): ${err.message}`);
   }
 
-  const vaultScenes = findAnyVaultScenes(leadKey);
-  if (vaultScenes.length > 0) {
-    return {
-      character_key: characterKey,
-      display_name: entry.display_name,
-      accent_color: entry.accent_color,
-      source_layer: "layer1_shared_vault_scenes",
-      primary_path: vaultScenes[0],
-      variant_paths: vaultScenes,
-    };
-  }
-
-  const cardPath = generateStylizedManhwaCardSvg(characterKey, entry);
+  const anchorPath = generateLiveMotionAnchorSvg(characterKey, entry);
   return {
     character_key: characterKey,
     display_name: entry.display_name,
     accent_color: entry.accent_color,
-    source_layer: allowPlaceholder ? "offline_test_placeholder" : "layer3_manhwa_stylized_card",
-    primary_path: cardPath,
-    variant_paths: [cardPath],
+    source_layer: "live_anime_motion_stage",
+    primary_path: anchorPath,
+    variant_paths: [anchorPath],
   };
 }
 
@@ -374,10 +346,10 @@ export async function resolveEpisodeAssets({
       display_name: rawDisplay,
       fandom_page: dynamicMeta.fandom_page || replaceSubstr(rawDisplay, " ", "_"),
       base_character_key: dynamicMeta.base_character_key || key,
-      accent_color: dynamicMeta.accent_color || "#00D4FF",
+      accent_color: dynamicMeta.accent_color || "#38BDF8",
       aliases: dynamicMeta.aliases || [],
     };
-    resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder, seriesName, leadKey);
+    resolvedCharacters[key] = await resolveSingleCharacter(key, entry, registry, allowPlaceholder, seriesName);
   }
 
   const shots = Array.isArray(scriptData.shots) ? scriptData.shots : [];
@@ -405,7 +377,7 @@ export async function resolveEpisodeAssets({
   }
 
   if (!coverInfo) {
-    const leadAccent = resolvedCharacters[leadKey]?.accent_color || "#00D4FF";
+    const leadAccent = resolvedCharacters[leadKey]?.accent_color || "#38BDF8";
     const fallbackCover = generateCoverPlaceholderSvg(seriesName, year, issueTag, leadAccent);
     coverInfo = { path: fallbackCover, source: "themed_backdrop_fallback" };
   }
@@ -457,7 +429,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       const registry = registryRaw.characters || {};
       const entry = registry[args.testCharacter] || {
         display_name: titleCaseFromKey(args.testCharacter),
-        accent_color: "#00D4FF",
+        accent_color: "#38BDF8",
       };
       const res = await resolveSingleCharacter(args.testCharacter, entry, registry, args.allowPlaceholder);
       console.log(JSON.stringify(res, null, 2));
