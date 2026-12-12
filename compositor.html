@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <title>The Manhwa Vault — Live Anime Motion Compositor</title>
+  <title>The Manhwa Vault — Full-Screen Anime Motion Engine</title>
   <style>
     * {
       box-sizing: border-box;
@@ -14,7 +14,7 @@
       width: 1080px;
       height: 1920px;
       overflow: hidden;
-      background: #04060c;
+      background: #03050a;
       font-family: Impact, "Arial Black", "Liberation Sans", "DejaVu Sans", sans-serif;
     }
     canvas {
@@ -33,7 +33,7 @@
 
       const WIDTH = 1080;
       const HEIGHT = 1920;
-      const FONT_COMIC = 'Impact, "Arial Black", "Liberation Sans", "DejaVu Sans", sans-serif';
+      const FONT_DISPLAY = 'Impact, "Arial Black", "Liberation Sans", "DejaVu Sans", sans-serif';
       const FONT_SANS = '"Arial Black", "Liberation Sans", "DejaVu Sans", Arial, sans-serif';
 
       const ARC_PALETTES = {
@@ -42,80 +42,62 @@
           bgMid: "#081C15",
           primary: "#10B981",
           secondary: "#34D399",
-          warm: "#F59E0B",
           gold: "#FACC15",
-          badge: "#047857",
-          paper: "#FEF08A"
+          badge: "#047857"
         },
         scarlet_chaos: {
           bgDark: "#0F0307",
           bgMid: "#2A0813",
           primary: "#EF4444",
           secondary: "#EC4899",
-          warm: "#FB923C",
           gold: "#FACC15",
-          badge: "#B91C1C",
-          paper: "#FEF08A"
+          badge: "#B91C1C"
         },
         gamma_horror: {
           bgDark: "#030B04",
           bgMid: "#0B2410",
           primary: "#22C55E",
           secondary: "#84CC16",
-          warm: "#F59E0B",
           gold: "#FACC15",
-          badge: "#15803D",
-          paper: "#ECFCCB"
+          badge: "#15803D"
         },
         cosmic_infinity: {
-          bgDark: "#040916",
-          bgMid: "#0D1B33",
-          primary: "#38BDF8",
-          secondary: "#818CF8",
-          warm: "#F59E0B",
+          bgDark: "#030712",
+          bgMid: "#0B192F",
+          primary: "#00D4FF",
+          secondary: "#38BDF8",
           gold: "#FACC15",
-          badge: "#0284C7",
-          paper: "#E0F2FE"
+          badge: "#0284C7"
         },
         symbiote_abyss: {
           bgDark: "#04030A",
           bgMid: "#140B29",
           primary: "#8B5CF6",
           secondary: "#38BDF8",
-          warm: "#F59E0B",
           gold: "#FACC15",
-          badge: "#6D28D9",
-          paper: "#F3E8FF"
+          badge: "#6D28D9"
         },
         classic_marvel: {
           bgDark: "#040814",
           bgMid: "#0F1D3A",
           primary: "#00D4FF",
           secondary: "#3B82F6",
-          warm: "#F59E0B",
           gold: "#FACC15",
-          badge: "#1D4ED8",
-          paper: "#FEF08A"
+          badge: "#1D4ED8"
         }
       };
 
-      const SNOW_STREAKS = Array.from({ length: 48 }, (_, i) => ({
-        xSeed: ((i * 79) % 1000) / 1000,
-        ySeed: ((i * 151) % 1000) / 1000,
-        len: 14 + (i % 5) * 7,
-        speedX: -(65 + (i % 4) * 28),
-        speedY: 165 + (i % 6) * 46,
-        phase: i * 0.63
-      }));
-
       const canvas = document.getElementById("stage");
-      const ctx = canvas ? canvas.getContext("2d", { alpha: false }) : null;
-      if (canvas) {
-        window.canvas = canvas;
-      }
-      if (ctx) {
-        window.ctx = ctx;
-      }
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const PARTICLES = Array.from({ length: 42 }, (_, i) => ({
+        xSeed: ((i * 73) % 1000) / 1000,
+        ySeed: ((i * 137) % 1000) / 1000,
+        r: 1.8 + (i % 4) * 1.3,
+        speedY: 26 + (i % 5) * 15,
+        driftX: 16 + (i % 4) * 8,
+        phase: i * 0.7
+      }));
 
       const state = {
         initialized: false,
@@ -123,10 +105,11 @@
         lines: [],
         shots: [],
         totalDuration: 38.5,
-        fps: 60,
+        fps: 30,
         palette: ARC_PALETTES.cosmic_infinity,
-        characterMeta: {},
-        halftonePattern: null
+        coverImg: null,
+        shotImages: [],
+        characterImages: {}
       };
 
       function clamp(val, min, max) {
@@ -147,32 +130,38 @@
         return 1 - Math.pow(1 - u, 3);
       }
 
-      function easeOutBack(t) {
-        const u = clamp(t, 0, 1);
-        const c1 = 1.70158;
-        const c3 = c1 + 1;
-        return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          if (!src) {
+            resolve(null);
+            return;
+          }
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error("Failed to decode image asset"));
+          img.src = src;
+        });
       }
 
-      function createHalftonePattern(dotColor) {
-        if (!ctx) return null;
-        const pCanvas = document.createElement("canvas");
-        pCanvas.width = 24;
-        pCanvas.height = 24;
-        const pCtx = pCanvas.getContext("2d");
-        if (!pCtx) return null;
-        pCtx.clearRect(0, 0, 24, 24);
-        pCtx.fillStyle = dotColor;
-        pCtx.globalAlpha = 0.13;
-        pCtx.beginPath();
-        pCtx.arc(6, 6, 2.2, 0, Math.PI * 2);
-        pCtx.arc(18, 18, 2.2, 0, Math.PI * 2);
-        pCtx.fill();
-        return ctx.createPattern(pCanvas, "repeat");
+      function drawImageCoverSafe(img, x, y, w, h, zoom, panX, panY, focusY) {
+        if (!img || !img.naturalWidth || !img.naturalHeight) return;
+        const iw = img.naturalWidth;
+        const ih = img.naturalHeight;
+        // Trim bottom 4.5% edge so provider corner marks sit safely outside frame
+        const srcH = Math.round(ih * 0.955);
+        const baseScale = Math.max(w / iw, h / srcH);
+        const scale = baseScale * Math.max(1.0, zoom || 1.0);
+        const drawW = iw * scale;
+        const drawH = srcH * scale;
+        const fy = focusY !== undefined ? focusY : 0.35;
+        const rawX = x + (w - drawW) * 0.5 + (panX || 0);
+        const rawY = y + (h - drawH) * fy + (panY || 0);
+        const drawX = clamp(rawX, x + w - drawW, x);
+        const drawY = clamp(rawY, y + h - drawH, y);
+        ctx.drawImage(img, 0, 0, iw, srcH, drawX, drawY, drawW, drawH);
       }
 
       function wrapLines(text, maxWidth, font) {
-        if (!ctx) return [];
         ctx.save();
         ctx.font = font;
         const words = String(text || "").trim().split(/\s+/).filter(Boolean);
@@ -193,7 +182,6 @@
       }
 
       function roundRectPath(x, y, w, h, r) {
-        if (!ctx) return;
         const radius = Math.min(r, w / 2, h / 2);
         ctx.beginPath();
         ctx.moveTo(x + radius, y);
@@ -208,702 +196,210 @@
         ctx.closePath();
       }
 
-      function drawComicStrokeText(text, x, y, font, fillStyle, strokeStyle, lineWidth, align) {
-        if (!ctx) return;
+      function drawStrokeText(text, x, y, font, fillStyle, strokeStyle, lineWidth, align) {
         ctx.save();
         ctx.font = font;
         ctx.textAlign = align || "center";
         ctx.textBaseline = "middle";
         ctx.lineJoin = "round";
         ctx.miterLimit = 2;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 4;
         ctx.strokeStyle = strokeStyle || "#000000";
-        ctx.lineWidth = lineWidth || 8;
+        ctx.lineWidth = lineWidth || 12;
         ctx.strokeText(text, x, y);
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
         ctx.fillStyle = fillStyle || "#FFFFFF";
         ctx.fillText(text, x, y);
         ctx.restore();
       }
 
-      function drawBackgroundLayer(timeSec, globalProg, shotProgress) {
-        if (!ctx) return;
+      function getCharacterImage(charKey, shotIdx) {
+        const imgs = state.characterImages[charKey];
+        if (!imgs || imgs.length === 0) return null;
+        return imgs[shotIdx % imgs.length];
+      }
+
+      function getShotImage(shot, shotIdx) {
+        if (state.shotImages[shotIdx]) return state.shotImages[shotIdx];
+        const charImg = getCharacterImage(shot?.character_key, shotIdx);
+        if (charImg) return charImg;
+        return state.shotImages[0] || state.coverImg || null;
+      }
+
+      function drawAnimeAtmosphere(timeSec, shotIdx) {
         const pal = state.palette;
-        const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-        grad.addColorStop(0, pal.bgDark);
-        grad.addColorStop(0.5, pal.bgMid);
-        grad.addColorStop(1, pal.bgDark);
-        ctx.fillStyle = grad;
+        ctx.save();
+
+        // Soft drifting snow / ash motes
+        for (let i = 0; i < PARTICLES.length; i++) {
+          const p = PARTICLES[i];
+          const x = p.xSeed * WIDTH + Math.sin(timeSec * 1.35 + p.phase) * p.driftX;
+          const y = ((p.ySeed * HEIGHT + timeSec * p.speedY) % (HEIGHT + 40)) - 20;
+          ctx.fillStyle = i % 5 === 0 ? pal.gold : "#E2F1FF";
+          ctx.globalAlpha = 0.16 + (i % 3) * 0.08;
+          ctx.beginPath();
+          ctx.arc(x, y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Soft cinematic edge vignette + lower caption contrast gradient
+        ctx.globalAlpha = 1.0;
+        const radVig = ctx.createRadialGradient(
+          WIDTH * 0.5,
+          HEIGHT * 0.44,
+          WIDTH * 0.28,
+          WIDTH * 0.5,
+          HEIGHT * 0.48,
+          HEIGHT * 0.72
+        );
+        radVig.addColorStop(0, "rgba(0, 0, 0, 0)");
+        radVig.addColorStop(1, "rgba(2, 4, 10, 0.55)");
+        ctx.fillStyle = radVig;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        const radial = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.38, 90, WIDTH * 0.5, HEIGHT * 0.42, 980);
-        radial.addColorStop(0, pal.primary + "38");
-        radial.addColorStop(0.55, pal.bgMid + "B8");
-        radial.addColorStop(1, "#020409EB");
-        ctx.fillStyle = radial;
+        const topFade = ctx.createLinearGradient(0, 0, 0, 260);
+        topFade.addColorStop(0, "rgba(2, 4, 10, 0.45)");
+        topFade.addColorStop(1, "rgba(2, 4, 10, 0)");
+        ctx.fillStyle = topFade;
+        ctx.fillRect(0, 0, WIDTH, 260);
+
+        const botFade = ctx.createLinearGradient(0, 1080, 0, HEIGHT);
+        botFade.addColorStop(0, "rgba(2, 4, 10, 0)");
+        botFade.addColorStop(0.45, "rgba(2, 4, 10, 0.58)");
+        botFade.addColorStop(1, "rgba(2, 4, 10, 0.90)");
+        ctx.fillStyle = botFade;
+        ctx.fillRect(0, 1080, WIDTH, HEIGHT - 1080);
+
+        // Subtle ambient rim shift by shot
+        const pulse = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + shotIdx);
+        const rimGlow = ctx.createRadialGradient(
+          WIDTH * 0.2,
+          HEIGHT * 0.75,
+          30,
+          WIDTH * 0.25,
+          HEIGHT * 0.7,
+          760
+        );
+        rimGlow.addColorStop(0, pal.primary + (pulse > 0.5 ? "18" : "10"));
+        rimGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = rimGlow;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        if (state.halftonePattern) {
-          ctx.save();
-          ctx.translate((timeSec * 12) % 24, (timeSec * 8) % 24);
-          ctx.fillStyle = state.halftonePattern;
-          ctx.fillRect(-24, -24, WIDTH + 48, HEIGHT + 48);
-          ctx.restore();
-        }
-
-        ctx.save();
-        ctx.translate(WIDTH * 0.5, 740);
-        ctx.rotate(timeSec * 0.08 + shotProgress * 0.08);
-        const numRays = 42;
-        for (let i = 0; i < numRays; i++) {
-          const angle = (i / numRays) * Math.PI * 2;
-          const innerR = 310 + (i % 3) * 45;
-          const outerR = 1280;
-          ctx.strokeStyle = i % 2 === 0 ? pal.primary : pal.secondary;
-          ctx.globalAlpha = i % 3 === 0 ? 0.16 : 0.08;
-          ctx.lineWidth = i % 4 === 0 ? 5 : 2.5;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR);
-          ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
-          ctx.stroke();
-        }
         ctx.restore();
       }
 
-      function drawLiveAnimeScene(px, py, panelW, panelH, shot, shotIdx, shotProg, timeSec, isSecondary) {
-        if (!ctx) return;
-        const pal = state.palette;
-        const breathe = Math.sin(timeSec * 3.1 + shotIdx * 1.4);
-        const sway = Math.cos(timeSec * 1.9 + shotIdx) * 14;
-        const zoom = 1.0 + shotProg * 0.08 + breathe * 0.012;
+      function computeShotCamera(shot, shotIdx, localTime, shotDur, isRehook, timeSec) {
+        const prog = easeInOutCubic(clamp(localTime / Math.max(0.5, shotDur), 0, 1));
+        const breatheX = Math.cos(timeSec * 1.4 + shotIdx * 1.1) * 5;
+        const breatheY = Math.sin(timeSec * 2.1 + shotIdx * 0.8) * 6;
 
-        ctx.save();
-        ctx.translate(px + panelW * 0.5 + sway * 0.5, py + panelH * 0.5 + breathe * 6);
-        ctx.scale(zoom, zoom);
-        ctx.translate(-panelW * 0.5, -panelH * 0.5);
+        let zoom = 1.07 + prog * 0.11;
+        let panX = lerp(-18, 18, prog) + breatheX;
+        let panY = lerp(12, -20, prog) + breatheY;
 
-        const wallGrad = ctx.createLinearGradient(0, 0, panelW, panelH);
-        wallGrad.addColorStop(0, "#171411");
-        wallGrad.addColorStop(0.55, "#101928");
-        wallGrad.addColorStop(1, "#070c16");
-        ctx.fillStyle = wallGrad;
-        ctx.fillRect(0, 0, panelW, panelH);
-
-        const warmFlicker = 0.85 + 0.15 * Math.sin(timeSec * 9.5 + shotIdx);
-        const warmGrad = ctx.createRadialGradient(panelW * 0.24, panelH * 0.72, 18, panelW * 0.26, panelH * 0.72, panelW * 0.58);
-        warmGrad.addColorStop(0, `rgba(251, 146, 60, ${0.34 * warmFlicker})`);
-        warmGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = warmGrad;
-        ctx.fillRect(0, 0, panelW, panelH);
-
-        const winX = panelW * 0.56;
-        const winY = panelH * 0.12;
-        const winW = panelW * 0.36;
-        const winH = panelH * 0.44;
-        ctx.fillStyle = "#0b2038";
-        ctx.fillRect(winX, winY, winW, winH);
-        ctx.lineWidth = 8;
-        ctx.strokeStyle = "#334155";
-        ctx.strokeRect(winX, winY, winW, winH);
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(winX, winY, winW, winH);
-        ctx.clip();
-        for (let i = 0; i < 24; i++) {
-          const sx = winX + (((i * 67 + timeSec * -190) % winW) + winW) % winW;
-          const sy = winY + ((i * 53 + timeSec * 240) % winH);
-          ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx - 18, sy + 28);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        const ringCenterX = panelW * (isSecondary ? 0.58 : 0.44);
-        const ringCenterY = panelH * 0.46;
-        ctx.save();
-        ctx.strokeStyle = shot.preset === "characterClash" ? pal.gold : pal.primary;
-        for (let r = 1; r <= 3; r++) {
-          ctx.globalAlpha = 0.16 / r;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(ringCenterX, ringCenterY, r * 115 + ((timeSec * 36) % 70), 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        const charX = panelW * (isSecondary ? 0.54 : 0.42) + breathe * 5;
-        const charY = panelH * 0.62 + breathe * 4;
-
-        ctx.save();
-        ctx.translate(charX, charY);
-
-        const auraGrad = ctx.createRadialGradient(0, -80, 20, 0, -80, 240);
-        auraGrad.addColorStop(0, pal.primary + "44");
-        auraGrad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = auraGrad;
-        ctx.beginPath();
-        ctx.arc(0, -80, 240, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#0b1120";
-        ctx.strokeStyle = pal.primary;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(-115, 290);
-        ctx.quadraticCurveTo(-95, 25, 0, 10);
-        ctx.quadraticCurveTo(95, 25, 115, 290);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        const headTilt = Math.sin(timeSec * 2.2 + shotIdx) * 0.04;
-        ctx.save();
-        ctx.translate(0, -68 + breathe * 1.4);
-        ctx.rotate(headTilt);
-
-        ctx.fillStyle = "#111827";
-        ctx.strokeStyle = "#f8fafc";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 62, 76, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = "#060913";
-        ctx.strokeStyle = pal.primary;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-68, -18);
-        ctx.lineTo(-92, -62);
-        ctx.lineTo(-42, -56);
-        ctx.lineTo(-32, -106);
-        ctx.lineTo(6, -78);
-        ctx.lineTo(44, -108);
-        ctx.lineTo(54, -56);
-        ctx.lineTo(94, -58);
-        ctx.lineTo(66, -12);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        const eyeGlow = 0.75 + 0.25 * Math.sin(timeSec * 6 + shotIdx);
-        ctx.fillStyle = pal.gold;
-        ctx.globalAlpha = eyeGlow;
-        ctx.beginPath();
-        ctx.ellipse(-22, -4, 11, 5, -0.18, 0, Math.PI * 2);
-        ctx.ellipse(22, -4, 11, 5, 0.18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.restore();
-
-        ctx.save();
-        for (let i = 0; i < SNOW_STREAKS.length; i++) {
-          const s = SNOW_STREAKS[i];
-          const x = (((s.xSeed * panelW + timeSec * s.speedX + Math.sin(timeSec * 2 + s.phase) * 26) % panelW) + panelW) % panelW;
-          const y = (((s.ySeed * panelH + timeSec * s.speedY) % panelH) + panelH) % panelH;
-          ctx.strokeStyle = i % 5 === 0 ? pal.gold : "rgba(224, 242, 254, 0.52)";
-          ctx.globalAlpha = 0.28 + (i % 3) * 0.12;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x - s.len * 0.45, y + s.len);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        ctx.restore();
-      }
-
-      function drawThreatLevelMeter(px, py, panelW, globalProg, timeSec) {
-        if (!ctx) return;
-        const pal = state.palette;
-        const pct = Math.round(lerp(14, 99, easeOutCubic(globalProg)));
-        const isCritical = pct >= 80;
-        const pulse = isCritical ? 0.5 + 0.5 * Math.sin(timeSec * 14) : 0;
-
-        const mw = 236;
-        const mh = 62;
-        const mx = px + panelW - mw - 18;
-        const my = py + 18;
-
-        ctx.save();
-        ctx.fillStyle = "rgba(5, 8, 16, 0.88)";
-        ctx.fillRect(mx, my, mw, mh);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = isCritical ? "#EF4444" : pal.gold;
-        ctx.strokeRect(mx, my, mw, mh);
-
-        ctx.fillStyle = isCritical ? "#FCA5A5" : "#E2E8F0";
-        ctx.font = `900 17px ${FONT_SANS}`;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText("THREAT LEVEL", mx + 12, my + 20);
-
-        ctx.fillStyle = isCritical ? "#EF4444" : pal.gold;
-        ctx.font = `900 22px ${FONT_COMIC}`;
-        ctx.textAlign = "right";
-        ctx.fillText(`${pct}%`, mx + mw - 12, my + 20);
-
-        const barX = mx + 12;
-        const barY = my + 38;
-        const barW = mw - 24;
-        const barH = 14;
-        ctx.fillStyle = "#1E293B";
-        ctx.fillRect(barX, barY, barW, barH);
-
-        const fillGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-        fillGrad.addColorStop(0, pal.primary);
-        fillGrad.addColorStop(0.6, pal.gold);
-        fillGrad.addColorStop(1, "#DC2626");
-        ctx.fillStyle = fillGrad;
-        ctx.fillRect(barX, barY, barW * (pct / 100), barH);
-
-        if (isCritical) {
-          ctx.fillStyle = `rgba(255, 255, 255, ${0.28 * pulse})`;
-          ctx.fillRect(barX, barY, barW * (pct / 100), barH);
+        if (shot.preset === "originFlashback") {
+          zoom = 1.18 - prog * 0.09;
+          panX = lerp(16, -16, prog) + breatheX;
+        } else if (shot.preset === "characterClash" || shot.preset === "cliffhangerPanel") {
+          zoom = 1.08 + prog * 0.14;
+          panY = lerp(16, -24, prog) + breatheY;
+        } else if (shotIdx % 2 === 1) {
+          panX = lerp(18, -18, prog) + breatheX;
         }
 
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(barX, barY, barW, barH);
-        ctx.restore();
-      }
-
-      function drawPanelCharacters(shot, shotIdx, localTime, shotDur, isRehook, globalProg, timeSec) {
-        if (!ctx) return;
-        const pal = state.palette;
-        const shotProg = easeInOutCubic(clamp(localTime / Math.max(0.5, shotDur), 0, 1));
-
-        const panelX = 56;
-        const panelY = 266;
-        const panelW = WIDTH - 112;
-        const panelH = 928;
-
-        const isRedacted = timeSec < 1.5;
-        const isRevealPop = timeSec >= 1.5 && timeSec < 1.72;
-
+        // Impact shake + punch zoom on scene cuts
         let shakeX = 0;
         let shakeY = 0;
-        const shakeDur = isRehook ? 0.28 : 0.17;
+        let punchZoom = 0;
+        const shakeDur = isRehook ? 0.28 : 0.18;
         if (localTime >= 0 && localTime < shakeDur) {
           const decay = 1 - localTime / shakeDur;
-          const baseAmp = isRehook ? 20 : shotIdx === 0 ? 12 : shot.preset === "characterClash" ? 13 : 8;
-          const amp = decay * baseAmp;
-          shakeX = Math.sin(localTime * 210) * amp;
-          shakeY = Math.cos(localTime * 260) * amp * 0.75;
-        } else if (isRevealPop) {
-          const decay = 1 - (timeSec - 1.5) / 0.22;
-          shakeX = Math.sin(timeSec * 240) * decay * 14;
-          shakeY = Math.cos(timeSec * 290) * decay * 10;
+          const baseAmp = isRehook ? 20 : (shotIdx === 0 ? 14 : 10);
+          shakeX = Math.sin(localTime * 220) * decay * baseAmp;
+          shakeY = Math.cos(localTime * 270) * decay * baseAmp * 0.75;
+          punchZoom = (1 - easeOutCubic(localTime / shakeDur)) * (isRehook ? 0.07 : 0.04);
         }
 
-        const px = panelX + shakeX;
-        const py = panelY + shakeY;
-
-        ctx.save();
-        ctx.fillStyle = "#000000";
-        ctx.globalAlpha = 0.78;
-        ctx.fillRect(px + 14, py + 16, panelW, panelH);
-        ctx.restore();
-
-        ctx.save();
-        ctx.fillStyle = (isRehook && localTime < 0.24) || isRevealPop ? pal.gold : "#F8FAFC";
-        ctx.fillRect(px - 8, py - 8, panelW + 16, panelH + 16);
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(px - 8, py - 8, panelW + 16, panelH + 16);
-        ctx.restore();
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(px, py, panelW, panelH);
-        ctx.clip();
-
-        if (isRedacted) {
-          ctx.filter = "blur(14px) contrast(1.22) brightness(0.84)";
-        }
-
-        const isClash =
-          shot.preset === "characterClash" &&
-          shot.secondary_character_key &&
-          shot.secondary_character_key !== shot.character_key;
-
-        if (isClash) {
-          const tilt = 120;
-          const midTopX = px + panelW * 0.5 + tilt * 0.5;
-          const midBotX = px + panelW * 0.5 - tilt * 0.5;
-
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(midTopX, py);
-          ctx.lineTo(midBotX, py + panelH);
-          ctx.lineTo(px, py + panelH);
-          ctx.closePath();
-          ctx.clip();
-          drawLiveAnimeScene(px - 30, py, panelW * 0.66, panelH, shot, shotIdx, shotProg, timeSec, false);
-          ctx.restore();
-
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(midTopX, py);
-          ctx.lineTo(px + panelW, py);
-          ctx.lineTo(px + panelW, py + panelH);
-          ctx.lineTo(midBotX, py + panelH);
-          ctx.closePath();
-          ctx.clip();
-          drawLiveAnimeScene(px + panelW * 0.36, py, panelW * 0.66, panelH, shot, shotIdx + 1, shotProg, timeSec + 0.6, true);
-          ctx.restore();
-
-          ctx.filter = "none";
-
-          ctx.save();
-          const steps = 12;
-          ctx.beginPath();
-          for (let s = 0; s <= steps; s++) {
-            const frac = s / steps;
-            const bx = lerp(midTopX, midBotX, frac);
-            const by = lerp(py, py + panelH, frac);
-            const jag = s === 0 || s === steps ? 0 : s % 2 === 0 ? 18 : -18;
-            if (s === 0) ctx.moveTo(bx, by);
-            else ctx.lineTo(bx + jag, by);
-          }
-          ctx.lineWidth = 18;
-          ctx.strokeStyle = "#000000";
-          ctx.stroke();
-          ctx.lineWidth = 7;
-          ctx.strokeStyle = pal.gold;
-          ctx.stroke();
-          ctx.restore();
-
-          ctx.save();
-          const vsX = px + panelW * 0.5;
-          const vsY = py + panelH * 0.5;
-          const vsScale = 0.92 + 0.08 * Math.sin(localTime * 8);
-          ctx.translate(vsX, vsY);
-          ctx.scale(vsScale, vsScale);
-          ctx.fillStyle = pal.badge;
-          ctx.strokeStyle = "#000000";
-          ctx.lineWidth = 7;
-          ctx.beginPath();
-          ctx.arc(0, 0, 44, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          drawComicStrokeText("VS", 0, 2, `900 38px ${FONT_COMIC}`, pal.gold, "#000000", 6, "center");
-          ctx.restore();
-        } else {
-          drawLiveAnimeScene(px, py, panelW, panelH, shot, shotIdx, shotProg, timeSec, false);
-          ctx.filter = "none";
-        }
-
-        if (shotIdx > 0 && localTime < 0.18) {
-          const fadeAlpha = (1 - easeOutCubic(localTime / 0.18)) * 0.3;
-          ctx.fillStyle = "#04060C";
-          ctx.globalAlpha = fadeAlpha;
-          ctx.fillRect(px, py, panelW, panelH);
-          ctx.globalAlpha = 1.0;
-        }
-
-        if (isRedacted) {
-          const stampText = String((state.script && state.script.redacted_stamp) || "TOO DARK FOR ANIME")
-            .toUpperCase()
-            .slice(0, 24);
-          const stampScale =
-            timeSec < 0.22 ? 0.5 + 0.5 * easeOutBack(timeSec / 0.22) : 1.0 + 0.03 * Math.sin(timeSec * 14);
-          ctx.save();
-          ctx.translate(px + panelW * 0.5, py + panelH * 0.5);
-          ctx.rotate(-0.14);
-          ctx.scale(stampScale, stampScale);
-
-          ctx.fillStyle = "rgba(15, 2, 4, 0.82)";
-          ctx.fillRect(-350, -76, 700, 152);
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = "#EF4444";
-          ctx.strokeRect(-350, -76, 700, 152);
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = "#FCA5A5";
-          ctx.strokeRect(-338, -64, 676, 128);
-
-          drawComicStrokeText(stampText, 0, 4, `900 66px ${FONT_COMIC}`, "#EF4444", "#000000", 10, "center");
-          ctx.restore();
-        }
-
-        const botFade = ctx.createLinearGradient(px, py + panelH - 180, px, py + panelH);
-        botFade.addColorStop(0, "rgba(0,0,0,0)");
-        botFade.addColorStop(1, "rgba(4,6,12,0.88)");
-        ctx.fillStyle = botFade;
-        ctx.fillRect(px, py + panelH - 180, panelW, 180);
-
-        const primaryMeta = state.characterMeta[shot.character_key] || {};
-        const secondaryMeta = shot.secondary_character_key ? state.characterMeta[shot.secondary_character_key] || {} : null;
-        const primaryName = (primaryMeta.display_name || shot.character_key || "").toUpperCase();
-        const tagLabel =
-          isClash && secondaryMeta
-            ? `${primaryName}  VS  ${(secondaryMeta.display_name || shot.secondary_character_key).toUpperCase()}`
-            : `${primaryName} • LIVE ANIME STAGE`;
-
-        ctx.save();
-        ctx.font = `900 24px ${FONT_SANS}`;
-        const tagW = Math.min(panelW - 48, ctx.measureText(tagLabel).width + 38);
-        const tagX = px + 22;
-        const tagY = py + panelH - 58;
-        ctx.fillStyle = "#090D16";
-        ctx.fillRect(tagX, tagY, tagW, 40);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = pal.primary;
-        ctx.strokeRect(tagX, tagY, tagW, 40);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tagLabel, tagX + 18, tagY + 21);
-        ctx.restore();
-
-        drawThreatLevelMeter(px, py, panelW, globalProg, timeSec);
-
-        ctx.lineWidth = 8;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(px, py, panelW, panelH);
-
-        ctx.restore();
+        return {
+          zoom: zoom + punchZoom,
+          panX: panX + shakeX,
+          panY: panY + shakeY
+        };
       }
 
-      function drawImpactFlash(shotIdx, localTime, isRehook, timeSec) {
-        if (!ctx) return;
+      function drawFullScreenShot(shot, shotIdx, localTime, shotDur, isRehook, timeSec) {
+        const pal = state.palette;
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+        bgGrad.addColorStop(0, pal.bgDark);
+        bgGrad.addColorStop(0.5, pal.bgMid);
+        bgGrad.addColorStop(1, pal.bgDark);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        const currImg = getShotImage(shot, shotIdx);
+        const cam = computeShotCamera(shot, shotIdx, localTime, shotDur, isRehook, timeSec);
+        if (currImg) {
+          drawImageCoverSafe(currImg, 0, 0, WIDTH, HEIGHT, cam.zoom, cam.panX, cam.panY, 0.32);
+        }
+
+        // Brief cross-fade from previous shot on cut entry
+        if (shotIdx > 0 && localTime < 0.16) {
+          const prevImg = getShotImage(state.shots[shotIdx - 1] || {}, shotIdx - 1);
+          if (prevImg && prevImg !== currImg) {
+            ctx.save();
+            ctx.globalAlpha = (1 - easeOutCubic(localTime / 0.16)) * 0.45;
+            drawImageCoverSafe(prevImg, 0, 0, WIDTH, HEIGHT, 1.14, 0, -10, 0.32);
+            ctx.restore();
+          }
+        }
+
+        if (shot.preset === "originFlashback") {
+          ctx.fillStyle = "rgba(180, 120, 45, 0.12)";
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        } else if (shot.preset === "cosmicReveal") {
+          const aura = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.38, 60, WIDTH * 0.5, HEIGHT * 0.42, 720);
+          aura.addColorStop(0, pal.primary + "24");
+          aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = aura;
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        }
+      }
+
+      function drawImpactFlash(shotIdx, localTime, isRehook) {
         const pal = state.palette;
         if (isRehook && localTime >= 0 && localTime < 0.28) {
           const decay = Math.pow(1 - localTime / 0.28, 2);
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
-          ctx.globalAlpha = 0.52 * decay;
+          ctx.globalAlpha = 0.55 * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-          const burst = ctx.createRadialGradient(WIDTH * 0.5, 730, 120, WIDTH * 0.5, 730, 960);
-          burst.addColorStop(0, "rgba(255,255,255,0)");
-          burst.addColorStop(0.75, pal.gold);
-          burst.addColorStop(1, pal.primary);
-          ctx.fillStyle = burst;
-          ctx.globalAlpha = 0.34 * decay;
+          ctx.fillStyle = pal.primary;
+          ctx.globalAlpha = 0.18 * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           ctx.restore();
-        } else if (timeSec >= 1.5 && timeSec < 1.76) {
-          const decay = Math.pow(1 - (timeSec - 1.5) / 0.26, 2);
+        } else if (localTime >= 0 && localTime < 0.15) {
+          const decay = Math.pow(1 - localTime / 0.15, 2);
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
-          ctx.globalAlpha = 0.48 * decay;
-          ctx.fillRect(0, 0, WIDTH, HEIGHT);
-          ctx.restore();
-        } else if (shotIdx === 0 && localTime >= 0 && localTime < 0.14) {
-          const decay = Math.pow(1 - localTime / 0.14, 2);
-          ctx.save();
-          ctx.fillStyle = "#FFFFFF";
-          ctx.globalAlpha = 0.20 * decay;
+          ctx.globalAlpha = (shotIdx === 0 ? 0.26 : 0.32) * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           ctx.restore();
         }
-      }
-
-      function drawVaultHeaderHUD(shot, timeSec, totalDuration) {
-        if (!ctx) return;
-        const pal = state.palette;
-        const script = state.script || {};
-        const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
-        const partNum = script.part_number || 1;
-        const totalParts = script.total_parts || 1;
-        const partBadge = `PART ${partNum} OF ${totalParts}`;
-        const issueTag = String(shot.issue_tag || `${seriesTitle} • ${script.year || "VAULT"}`).toUpperCase();
-        const headline = String(shot.headline || seriesTitle).toUpperCase().slice(0, 42);
-
-        const cbX = 48;
-        const cbY = 50;
-        const cbW = 166;
-        const cbH = 158;
-
-        ctx.save();
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(cbX + 7, cbY + 7, cbW, cbH);
-
-        ctx.fillStyle = pal.badge;
-        ctx.fillRect(cbX, cbY, cbW, 44);
-        ctx.fillStyle = "#0F172A";
-        ctx.fillRect(cbX, cbY + 44, cbW, cbH - 44);
-
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(cbX, cbY, cbW, cbH);
-        ctx.beginPath();
-        ctx.moveTo(cbX, cbY + 44);
-        ctx.lineTo(cbX + cbW, cbY + 44);
-        ctx.stroke();
-
-        drawComicStrokeText("MANHWA", cbX + cbW / 2, cbY + 23, `900 24px ${FONT_COMIC}`, "#FFFFFF", "#000000", 5, "center");
-        drawComicStrokeText(`#${String(partNum).padStart(2, "0")}`, cbX + cbW / 2, cbY + 96, `900 54px ${FONT_COMIC}`, pal.gold, "#000000", 7, "center");
-        ctx.fillStyle = "#E2E8F0";
-        ctx.font = `900 17px ${FONT_SANS}`;
-        ctx.textAlign = "center";
-        ctx.fillText("VAULT", cbX + cbW / 2, cbY + 140);
-        ctx.restore();
-
-        const hdrX = cbX + cbW + 18;
-        const hdrY = cbY;
-        const hdrW = WIDTH - 48 - hdrX;
-
-        ctx.save();
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(hdrX + 6, hdrY + 6, hdrW, 44);
-        ctx.fillStyle = pal.gold;
-        ctx.fillRect(hdrX, hdrY, hdrW, 44);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(hdrX, hdrY, hdrW, 44);
-
-        ctx.fillStyle = "#090D16";
-        ctx.font = `900 22px ${FONT_SANS}`;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${seriesTitle} • ${partBadge}`.slice(0, 38), hdrX + 16, hdrY + 23);
-
-        const rem = Math.max(0, Math.ceil(totalDuration - timeSec));
-        const remStr = `00:${String(rem).padStart(2, "0")}`;
-        ctx.fillStyle = "#090D16";
-        ctx.fillRect(hdrX + hdrW - 96, hdrY + 5, 90, 34);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `900 21px ${FONT_SANS}`;
-        ctx.textAlign = "center";
-        ctx.fillText(remStr, hdrX + hdrW - 51, hdrY + 23);
-
-        ctx.fillStyle = "#090D16";
-        ctx.fillRect(hdrX, hdrY + 54, hdrW, 76);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(hdrX, hdrY + 54, hdrW, 76);
-
-        ctx.fillStyle = pal.secondary;
-        ctx.font = `900 18px ${FONT_SANS}`;
-        ctx.textAlign = "left";
-        ctx.fillText(issueTag.slice(0, 46), hdrX + 16, hdrY + 74);
-
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `900 28px ${FONT_COMIC}`;
-        ctx.fillText(headline, hdrX + 16, hdrY + 108);
-
-        const barY = hdrY + 142;
-        const prog = clamp(timeSec / Math.max(1, totalDuration), 0, 1);
-        ctx.fillStyle = "#1E293B";
-        ctx.fillRect(hdrX, barY, hdrW, 14);
-        ctx.fillStyle = pal.primary;
-        ctx.fillRect(hdrX, barY, hdrW * prog, 14);
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(hdrX, barY, hdrW, 14);
-        ctx.restore();
-      }
-
-      function drawNarratorCaptionBox(shot, localTime) {
-        if (!ctx) return;
-        const text = String(shot.caption_box || "").trim().toUpperCase();
-        if (!text) return;
-        const pal = state.palette;
-        const pop = easeOutCubic(clamp(localTime / 0.22, 0, 1));
-
-        ctx.save();
-        const boxX = 76;
-        const boxY = 236;
-        ctx.translate(boxX, boxY);
-        ctx.rotate((-1.6 * Math.PI) / 180);
-        ctx.scale(lerp(0.92, 1.0, pop), lerp(0.92, 1.0, pop));
-
-        const font = `900 26px ${FONT_SANS}`;
-        const lines = wrapLines(text, 560, font).slice(0, 2);
-        ctx.font = font;
-        const maxLineW = Math.max(...lines.map((l) => ctx.measureText(l).width), 200);
-        const bw = Math.min(640, maxLineW + 44);
-        const bh = lines.length * 32 + 24;
-
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(7, 7, bw, bh);
-
-        const grad = ctx.createLinearGradient(0, 0, 0, bh);
-        grad.addColorStop(0, "#FEF9C3");
-        grad.addColorStop(1, pal.paper || "#FDE047");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, bw, bh);
-
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(0, 0, bw, bh);
-
-        ctx.fillStyle = "#090D16";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        for (let i = 0; i < lines.length; i++) {
-          ctx.fillText(lines[i], 22, 26 + i * 32);
-        }
-        ctx.restore();
-      }
-
-      function drawComicSfx(shot, shotIdx, localTime) {
-        if (!ctx) return;
-        const sfx = String(shot.sfx_word || "").trim().toUpperCase();
-        if (!sfx || localTime < 0.04 || localTime > 1.75) return;
-
-        const pal = state.palette;
-        let scale = 1.0;
-        let alpha = 1.0;
-        if (localTime < 0.26) {
-          scale = 0.25 + 0.85 * easeOutBack((localTime - 0.04) / 0.22);
-        } else if (localTime > 1.35) {
-          alpha = clamp(1 - (localTime - 1.35) / 0.4, 0, 1);
-        }
-
-        const rightSide = shotIdx % 2 === 0;
-        const sx = rightSide ? 810 : 270;
-        const sy = 428;
-        const angle = rightSide ? -0.14 : 0.12;
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(sx, sy);
-        ctx.rotate(angle);
-        ctx.scale(scale, scale);
-
-        ctx.fillStyle = pal.badge;
-        ctx.strokeStyle = "#000000";
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        const spikes = 12;
-        for (let i = 0; i < spikes * 2; i++) {
-          const r = i % 2 === 0 ? 115 : 68;
-          const a = (i / (spikes * 2)) * Math.PI * 2;
-          const px = Math.cos(a) * r * 1.45;
-          const py = Math.sin(a) * r * 0.72;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        drawComicStrokeText(sfx, 0, 4, `900 58px ${FONT_COMIC}`, pal.gold, "#000000", 11, "center");
-        ctx.restore();
       }
 
       function drawViralCaptions(activeLine, timeSec) {
-        if (!ctx || !activeLine) return;
+        if (!activeLine) return;
         const pal = state.palette;
-        const words =
-          Array.isArray(activeLine.words) && activeLine.words.length > 0
-            ? activeLine.words
-            : String(activeLine.text || "")
-                .split(/\s+/)
-                .filter(Boolean)
-                .map((w, idx, arr) => {
-                  const span = Math.max(0.5, activeLine.end - activeLine.start);
-                  const d = span / arr.length;
-                  return { word: w, start: activeLine.start + idx * d, end: activeLine.start + (idx + 1) * d };
-                });
+        const words = Array.isArray(activeLine.words) && activeLine.words.length > 0
+          ? activeLine.words
+          : String(activeLine.text || "").split(/\s+/).filter(Boolean).map((w, idx, arr) => {
+              const span = Math.max(0.5, activeLine.end - activeLine.start);
+              const d = span / arr.length;
+              return { word: w, start: activeLine.start + idx * d, end: activeLine.start + (idx + 1) * d };
+            });
 
         if (words.length === 0) return;
 
@@ -921,92 +417,71 @@
           }
         }
 
-        const chunkSize = 4;
+        const chunkSize = 3;
         const chunkIdx = Math.floor(activeWordIdx / chunkSize);
         const chunk = words.slice(chunkIdx * chunkSize, (chunkIdx + 1) * chunkSize);
         const localActiveIdx = activeWordIdx - chunkIdx * chunkSize;
 
-        const font = `900 72px ${FONT_COMIC}`;
+        const baseFont = `900 76px ${FONT_DISPLAY}`;
+        const activeFont = `900 84px ${FONT_DISPLAY}`;
         ctx.save();
-        ctx.font = font;
+        ctx.font = baseFont;
 
         const rows = [];
         let curRow = [];
         let curW = 0;
-        const maxRowW = 900;
-        const gapW = 24;
+        const maxRowW = 880;
+        const gapW = 32;
+        const padX = 18;
 
         for (let i = 0; i < chunk.length; i++) {
           const upper = String(chunk[i].word || "").toUpperCase();
+          const isAct = i === localActiveIdx;
+          ctx.font = isAct ? activeFont : baseFont;
           const wWidth = ctx.measureText(upper).width;
-          if (curRow.length > 0 && curW + gapW + wWidth > maxRowW) {
+          const boxW = isAct ? wWidth + padX * 2 : wWidth;
+          if (curRow.length > 0 && curW + gapW + boxW > maxRowW) {
             rows.push(curRow);
-            curRow = [{ text: upper, width: wWidth, isActive: i === localActiveIdx }];
-            curW = wWidth;
+            curRow = [{ text: upper, width: wWidth, boxW, isActive: isAct }];
+            curW = boxW;
           } else {
-            curRow.push({ text: upper, width: wWidth, isActive: i === localActiveIdx });
-            curW += (curRow.length > 1 ? gapW : 0) + wWidth;
+            curRow.push({ text: upper, width: wWidth, boxW, isActive: isAct });
+            curW += (curRow.length > 1 ? gapW : 0) + boxW;
           }
         }
         if (curRow.length > 0) rows.push(curRow);
 
-        const startY = rows.length === 1 ? 1385 : 1340;
-        const lineStep = 94;
+        const startY = rows.length === 1 ? 1365 : 1315;
+        const lineStep = 102;
 
         for (let r = 0; r < rows.length; r++) {
           const row = rows[r];
-          const totalRowW = row.reduce((acc, item) => acc + item.width, 0) + Math.max(0, row.length - 1) * gapW;
+          const totalRowW = row.reduce((acc, item) => acc + item.boxW, 0) + Math.max(0, row.length - 1) * gapW;
           let cursorX = WIDTH / 2 - totalRowW / 2;
           const centerY = startY + r * lineStep;
 
           for (const item of row) {
-            const wordCenterX = cursorX + item.width / 2;
+            const wordCenterX = cursorX + item.boxW / 2;
             if (item.isActive) {
               ctx.save();
-              ctx.translate(wordCenterX, centerY);
-              ctx.rotate(-0.03);
-              const bw = item.width + 32;
-              const bh = 84;
-              ctx.fillStyle = "#000000";
-              ctx.fillRect(-bw / 2 + 6, -bh / 2 + 6, bw, bh);
-              ctx.fillStyle = pal.badge;
-              ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
-              ctx.lineWidth = 5;
-              ctx.strokeStyle = "#000000";
-              ctx.strokeRect(-bw / 2, -bh / 2, bw, bh);
+              const pillW = item.boxW;
+              const pillH = 92;
+              roundRectPath(wordCenterX - pillW / 2, centerY - pillH / 2, pillW, pillH, 16);
+              ctx.fillStyle = "rgba(5, 8, 18, 0.84)";
+              ctx.fill();
+              ctx.lineWidth = 4;
+              ctx.strokeStyle = pal.primary;
+              ctx.stroke();
               ctx.restore();
 
-              drawComicStrokeText(item.text, wordCenterX, centerY + 3, `900 76px ${FONT_COMIC}`, pal.gold, "#000000", 12, "center");
+              drawStrokeText(item.text, wordCenterX, centerY + 3, activeFont, pal.gold, "#000000", 14, "center");
             } else {
-              drawComicStrokeText(item.text, wordCenterX, centerY + 3, font, "#FFFFFF", "#000000", 12, "center");
+              drawStrokeText(item.text, wordCenterX, centerY + 3, baseFont, "#FFFFFF", "#000000", 13, "center");
             }
-            cursorX += item.width + gapW;
+            cursorX += item.boxW + gapW;
           }
         }
 
-        ctx.restore();
-      }
-
-      function drawBottomBrandStrip() {
-        if (!ctx) return;
-        const pal = state.palette;
-        ctx.save();
-        const stripW = 580;
-        const stripH = 42;
-        const sx = (WIDTH - stripW) / 2;
-        const sy = 1626;
-        roundRectPath(sx, sy, stripW, stripH, 8);
-        ctx.fillStyle = "rgba(9, 13, 22, 0.85)";
-        ctx.fill();
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = pal.primary;
-        ctx.stroke();
-
-        ctx.fillStyle = "#CBD5E1";
-        ctx.font = `900 20px ${FONT_SANS}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("THE MANHWA VAULT // @MANHWAVAULTDAILY", WIDTH / 2, sy + 22);
         ctx.restore();
       }
 
@@ -1032,9 +507,6 @@
       }
 
       window.initCompositor = async function (config) {
-        if (!ctx) {
-          throw new Error("2D canvas context unavailable");
-        }
         if (!config || !config.script || !config.lines) {
           throw new Error("initCompositor requires config.script and config.lines");
         }
@@ -1042,146 +514,116 @@
         state.lines = config.lines.lines || [];
         state.shots = config.script.shots || [];
         state.totalDuration = Number(config.lines.total_duration || 38.5);
-        state.fps = Number(config.lines.fps || 60);
+        state.fps = Number(config.lines.fps || 30);
 
         const themeName = config.script.arc_theme || "cosmic_infinity";
         state.palette = ARC_PALETTES[themeName] || ARC_PALETTES.cosmic_infinity;
-        state.halftonePattern = createHalftonePattern(state.palette.primary);
 
-        state.characterMeta = {};
-        if (config.assetsManifest && config.assetsManifest.characters) {
-          for (const [k, v] of Object.entries(config.assetsManifest.characters)) {
-            state.characterMeta[k] = v;
-          }
+        const imagesCfg = config.images || {};
+        state.coverImg = imagesCfg.cover ? await loadImage(imagesCfg.cover) : null;
+        state.shotImages = [];
+        if (Array.isArray(imagesCfg.shot_scenes)) {
+          state.shotImages = await Promise.all(
+            imagesCfg.shot_scenes.map((u) => (u ? loadImage(u) : Promise.resolve(null)))
+          );
+        }
+
+        state.characterImages = {};
+        for (const [charKey, dataUrls] of Object.entries(imagesCfg.characters || {})) {
+          const arr = Array.isArray(dataUrls) ? dataUrls : [dataUrls];
+          const loaded = await Promise.all(arr.map((u) => loadImage(u)));
+          state.characterImages[charKey] = loaded.filter(Boolean);
         }
 
         state.initialized = true;
         return {
           ok: true,
-          mode: "live_anime_motion_stage",
+          shotsLoaded: state.shotImages.filter(Boolean).length,
+          charactersLoaded: Object.keys(state.characterImages).length,
           totalDuration: state.totalDuration
         };
       };
 
       window.renderFrameToJpeg = function (timeSec, quality) {
-        if (!state.initialized || !ctx || !canvas) {
+        if (!state.initialized) {
           throw new Error("Compositor not initialized");
         }
         const t = clamp(Number(timeSec) || 0, 0, state.totalDuration);
-        const globalProg = clamp(t / Math.max(1, state.totalDuration), 0, 1);
         const { lineIdx, line, shot } = findActiveLineAndShot(t);
 
         const shotStart = line ? line.start : 0;
         const shotEnd = line ? line.end : state.totalDuration;
         const shotDur = Math.max(0.5, shotEnd - shotStart);
         const localTime = Math.max(0, t - shotStart);
-        const shotProgress = clamp(localTime / shotDur, 0, 1);
         const isRehook = state.lines.length >= 5 && lineIdx === Math.floor(state.lines.length / 2);
 
-        drawBackgroundLayer(t, globalProg, shotProgress);
-        drawPanelCharacters(shot, lineIdx, localTime, shotDur, isRehook, globalProg, t);
-        drawVaultHeaderHUD(shot, t, state.totalDuration);
-        drawNarratorCaptionBox(shot, localTime);
-        drawComicSfx(shot, lineIdx, localTime);
-        drawImpactFlash(lineIdx, localTime, isRehook, t);
+        drawFullScreenShot(shot, lineIdx, localTime, shotDur, isRehook, t);
+        drawAnimeAtmosphere(t, lineIdx);
+        drawImpactFlash(lineIdx, localTime, isRehook);
         drawViralCaptions(line, t);
-        drawBottomBrandStrip();
 
-        return canvas.toDataURL("image/jpeg", quality || 0.85);
+        return canvas.toDataURL("image/jpeg", quality || 0.92);
       };
 
       window.renderCoverToJpeg = function (quality) {
-        if (!state.initialized || !ctx || !canvas) {
+        if (!state.initialized) {
           throw new Error("Compositor not initialized");
         }
         const pal = state.palette;
         const script = state.script || {};
-        const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
+        const seriesTitle = String(script.series_name || "THE MANHWA VAULT").toUpperCase();
         const partNum = script.part_number || 1;
         const totalParts = script.total_parts || 1;
-        const shot0 = state.shots[0] || {
-          preset: "comicSplash",
-          character_key: script.lead_character_key || "zhang_yi",
-          headline: seriesTitle
-        };
 
-        drawBackgroundLayer(0.5, 0.25, 0.5);
+        const heroImg = state.shotImages[0] || state.coverImg || getCharacterImage(script.lead_character_key, 0);
 
-        ctx.save();
-        const px = 44;
-        const py = 180;
-        const pw = WIDTH - 88;
-        const ph = 1480;
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(px + 12, py + 12, pw, ph);
-        ctx.beginPath();
-        ctx.rect(px, py, pw, ph);
-        ctx.clip();
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+        bgGrad.addColorStop(0, pal.bgDark);
+        bgGrad.addColorStop(1, pal.bgMid);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        drawLiveAnimeScene(px, py, pw, ph, shot0, 0, 0.4, 1.2, false);
-
-        const vig = ctx.createLinearGradient(0, py + ph * 0.45, 0, py + ph);
-        vig.addColorStop(0, "rgba(0,0,0,0)");
-        vig.addColorStop(0.65, "rgba(4,6,12,0.86)");
-        vig.addColorStop(1, "rgba(4,6,12,0.97)");
-        ctx.fillStyle = vig;
-        ctx.fillRect(px, py, pw, ph);
-        ctx.restore();
-
-        ctx.save();
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(px, py, pw, ph);
-        ctx.restore();
-
-        ctx.save();
-        ctx.fillStyle = pal.badge;
-        ctx.fillRect(44, 54, WIDTH - 88, 96);
-        ctx.lineWidth = 8;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(44, 54, WIDTH - 88, 96);
-        drawComicStrokeText(
-          `THE MANHWA VAULT • PART ${partNum} OF ${totalParts}`,
-          WIDTH / 2,
-          104,
-          `900 36px ${FONT_COMIC}`,
-          "#FFFFFF",
-          "#000000",
-          7,
-          "center"
-        );
-        ctx.restore();
-
-        const rawHook = String(script.thumbnail_hook || shot0.headline || seriesTitle)
-          .toUpperCase()
-          .replace(/[^\w\s'!?-]/g, "");
-        const hookWords = rawHook.split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
-        const hookLines = wrapLines(hookWords, 900, `900 106px ${FONT_COMIC}`).slice(0, 3);
-
-        const baseHookY = 1360 - (hookLines.length - 1) * 58;
-        for (let i = 0; i < hookLines.length; i++) {
-          const fill = i === hookLines.length - 1 ? pal.gold : "#FFFFFF";
-          drawComicStrokeText(hookLines[i], WIDTH / 2, baseHookY + i * 116, `900 106px ${FONT_COMIC}`, fill, "#000000", 16, "center");
+        if (heroImg) {
+          drawImageCoverSafe(heroImg, 0, 0, WIDTH, HEIGHT, 1.05, 0, 0, 0.28);
         }
 
+        drawAnimeAtmosphere(1.2, 0);
+
+        // Clean eyebrow badge above the anime title hook
+        const eyebrow = `${seriesTitle.split(":")[0].trim()}  •  PART ${partNum} OF ${totalParts}`.slice(0, 38);
         ctx.save();
-        const rw = 740;
-        const rh = 64;
-        const rx = (WIDTH - rw) / 2;
-        const ry = 1580;
-        ctx.fillStyle = pal.gold;
-        ctx.fillRect(rx, ry, rw, rh);
-        ctx.lineWidth = 6;
-        ctx.strokeStyle = "#000000";
-        ctx.strokeRect(rx, ry, rw, rh);
-        ctx.fillStyle = "#090D16";
-        ctx.font = `900 34px ${FONT_COMIC}`;
+        ctx.font = `900 28px ${FONT_SANS}`;
+        const ebW = Math.min(860, ctx.measureText(eyebrow).width + 54);
+        const ebH = 54;
+        const ebX = (WIDTH - ebW) / 2;
+        const ebY = 1170;
+        roundRectPath(ebX, ebY, ebW, ebH, 14);
+        ctx.fillStyle = "rgba(4, 7, 16, 0.85)";
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = pal.primary;
+        ctx.stroke();
+        ctx.fillStyle = pal.secondary;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${seriesTitle} (${script.year || "MANHWA VAULT"})`.slice(0, 36), WIDTH / 2, ry + 34);
+        ctx.fillText(eyebrow, WIDTH / 2, ebY + ebH / 2 + 1);
         ctx.restore();
 
-        return canvas.toDataURL("image/jpeg", quality || 0.94);
+        // Bold, clean anime title hook
+        const rawHook = String(script.thumbnail_hook || state.shots[0]?.headline || seriesTitle)
+          .toUpperCase()
+          .replace(/[^\w\s'!?-]/g, "");
+        const hookText = rawHook.split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+        const hookLines = wrapLines(hookText, 920, `900 104px ${FONT_DISPLAY}`).slice(0, 3);
+        const startY = 1345;
+        const stepY = 114;
+
+        for (let i = 0; i < hookLines.length; i++) {
+          const fill = i === hookLines.length - 1 ? pal.gold : "#FFFFFF";
+          drawStrokeText(hookLines[i], WIDTH / 2, startY + i * stepY, `900 104px ${FONT_DISPLAY}`, fill, "#000000", 18, "center");
+        }
+
+        return canvas.toDataURL("image/jpeg", quality || 0.93);
       };
     })();
   </script>

@@ -83,7 +83,8 @@ jobs:
       - name: Run The Manhwa Vault Shorts Pipeline
         env:
           WORKERS: "2"
-          RENDER_FPS: "60"
+          RENDER_FPS: "30"
+          RENDER_ENGINE: "compositor"
           MAX_SHORTS_PER_DAY: "2"
           EXPECTED_CHANNEL_NAME: "The Manhwa Vault"
           SR_NO: ${{ github.event.inputs.sr_no || '' }}

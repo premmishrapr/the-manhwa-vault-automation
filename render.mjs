@@ -201,6 +201,7 @@ async function runRender(opts) {
     cover: fileToDataUrl(assetsManifest.cover_path),
     characters: {},
     shotScenes: [],
+    shot_scenes: [],
   };
 
   for (const [charKey, charInfo] of Object.entries(assetsManifest.characters || {})) {
@@ -219,6 +220,10 @@ async function runRender(opts) {
       character_key: sc.character_key || "",
       dataUrl: fileToDataUrl(sc.image_path),
     }));
+    imagesPayload.shot_scenes = imagesPayload.shotScenes.map((sc) => sc.dataUrl || null);
+  }
+  if (!imagesPayload.cover && imagesPayload.shot_scenes[0]) {
+    imagesPayload.cover = imagesPayload.shot_scenes[0];
   }
 
   const compositorConfig = {

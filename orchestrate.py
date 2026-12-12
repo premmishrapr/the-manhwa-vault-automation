@@ -1188,84 +1188,69 @@ def main():
         voice_cmd.append("--synthetic")
     run_subprocess(voice_cmd, "voice synthesis & mastering")
 
-    # 1.5 Generate Scene Keyframes & vedGen Storyboard Motion Plan
-    lead_char_key = str(script_data.get("lead_character_key") or "zhang_yi").strip() or "zhang_yi"
-    if SCENE_GEN_SCRIPT_PATH.exists():
-        try:
-            run_subprocess(
-                [
-                    sys.executable,
-                    str(SCENE_GEN_SCRIPT_PATH),
-                    "--character",
-                    lead_char_key,
-                    "--out-dir",
-                    str(ROOT_DIR / "assets" / "characters"),
-                ],
-                "generate anime scene keyframes",
-            )
-        except Exception as exc:
-            print(f"[orchestrate] WARN scene generator skipped: {exc}", flush=True)
-
-    if VEDGEN_BRIDGE_SCRIPT_PATH.exists():
-        try:
-            run_subprocess(
-                [
-                    sys.executable,
-                    str(VEDGEN_BRIDGE_SCRIPT_PATH),
-                    "--script",
-                    str(SCRIPT_OUT_PATH),
-                    "--out",
-                    str(VEDGEN_PLAN_PATH),
-                ],
-                "vedGen storyboard & scene motion bridge",
-            )
-        except Exception as exc:
-            print(f"[orchestrate] WARN vedgen bridge skipped: {exc}", flush=True)
-
-    # 2. 3-Layer Canonical Character Art Resolution
+    # 2. Render video & thumbnail (Full-Screen Anime Motion Compositor default; night_file optional)
     env_flag = os.environ.copy()
     env_flag["DRY_RUN"] = "true" if dry_run else "false"
+    render_engine = (os.environ.get("RENDER_ENGINE", "compositor") or "compositor").strip().lower()
 
-    char_cmd = [
-        "node",
-        str(ROOT_DIR / "assets" / "character_engine.mjs"),
-        "--script",
-        str(SCRIPT_OUT_PATH),
-        "--out",
-        str(MANIFEST_OUT_PATH),
-    ]
-    if allow_placeholder:
-        char_cmd.append("--allow-placeholder")
+    if render_engine == "night_file":
+        sync_cmd = [
+            sys.executable,
+            str(ROOT_DIR / "scripts" / "sync_night_file.py"),
+        ]
+        run_subprocess(sync_cmd, "sync night_file_stage data")
 
-    print(f"[orchestrate] Running character art resolution: {' '.join(char_cmd)}")
-    proc_char = subprocess.run(char_cmd, cwd=str(ROOT_DIR), env=env_flag)
-    if proc_char.returncode != 0:
-        raise RuntimeError(f"character_engine.mjs failed with exit code {proc_char.returncode}")
+        capture_cmd = [
+            "node",
+            str(ROOT_DIR / "night_file_stage" / "tools" / "capture.mjs"),
+            "video",
+            "../output/short.mp4",
+            "--audio",
+            "../audio/mix.m4a",
+            "--thumb",
+            "../output/thumbnail.jpg",
+        ]
+        print(f"[orchestrate] Running night_file renderer: {' '.join(capture_cmd)}", flush=True)
+        proc_render = subprocess.run(capture_cmd, cwd=str(ROOT_DIR), env=env_flag)
+        if proc_render.returncode != 0:
+            raise RuntimeError(f"night_file_stage capture.mjs failed with exit code {proc_render.returncode}")
+    else:
+        shots_cmd = [
+            sys.executable,
+            str(ROOT_DIR / "scripts" / "generate_anime_shots.py"),
+            "--script",
+            str(SCRIPT_OUT_PATH),
+            "--manifest",
+            str(MANIFEST_OUT_PATH),
+        ]
+        if allow_placeholder:
+            shots_cmd.append("--allow-fallback")
+        run_subprocess(shots_cmd, "generate per-shot anime illustrations")
 
-    # 3. 2.5D Parallax Canvas & FFmpeg Video Rendering
-    render_cmd = [
-        "node",
-        str(ROOT_DIR / "render.mjs"),
-        "--script",
-        str(SCRIPT_OUT_PATH),
-        "--lines",
-        str(LINES_OUT_PATH),
-        "--audio",
-        str(AUDIO_OUT_PATH),
-        "--manifest",
-        str(MANIFEST_OUT_PATH),
-        "--out-video",
-        str(VIDEO_OUT_PATH),
-        "--out-thumb",
-        str(THUMB_OUT_PATH),
-    ]
-    if allow_placeholder:
-        render_cmd.append("--allow-placeholder")
+        # Full-Screen 9:16 Anime Motion Canvas & FFmpeg Video Rendering
+        render_cmd = [
+            "node",
+            str(ROOT_DIR / "render.mjs"),
+            "--script",
+            str(SCRIPT_OUT_PATH),
+            "--lines",
+            str(LINES_OUT_PATH),
+            "--audio",
+            str(AUDIO_OUT_PATH),
+            "--manifest",
+            str(MANIFEST_OUT_PATH),
+            "--out-video",
+            str(VIDEO_OUT_PATH),
+            "--out-thumb",
+            str(THUMB_OUT_PATH),
+        ]
+        if allow_placeholder:
+            render_cmd.append("--allow-placeholder")
 
-    print(f"[orchestrate] Running video renderer: {' '.join(render_cmd)}")
-    proc_render = subprocess.run(render_cmd, cwd=str(ROOT_DIR), env=env_flag)
-    if proc_render.returncode != 0:
-        raise RuntimeError(f"render.mjs failed with exit code {proc_render.returncode}")
+        print(f"[orchestrate] Running video renderer: {' '.join(render_cmd)}")
+        proc_render = subprocess.run(render_cmd, cwd=str(ROOT_DIR), env=env_flag)
+        if proc_render.returncode != 0:
+            raise RuntimeError(f"render.mjs failed with exit code {proc_render.returncode}")
 
     if not VIDEO_OUT_PATH.exists() or VIDEO_OUT_PATH.stat().st_size == 0:
         raise RuntimeError("Render completed without producing valid output/short.mp4")
