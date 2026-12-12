@@ -108,6 +108,11 @@
         phase: i * 0.63
       }));
 
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      window.canvas = canvas;
+      window.ctx = ctx;
+
       const state = {
         initialized: false,
         script: null,
@@ -146,6 +151,7 @@
       }
 
       function createHalftonePattern(dotColor) {
+        if (!ctx) return null;
         const pCanvas = document.createElement("canvas");
         pCanvas.width = 24;
         pCanvas.height = 24;
@@ -161,6 +167,7 @@
       }
 
       function wrapLines(text, maxWidth, font) {
+        if (!ctx) return [];
         ctx.save();
         ctx.font = font;
         const words = String(text || "").trim().split(/\s+/).filter(Boolean);
@@ -181,6 +188,7 @@
       }
 
       function roundRectPath(x, y, w, h, r) {
+        if (!ctx) return;
         const radius = Math.min(r, w / 2, h / 2);
         ctx.beginPath();
         ctx.moveTo(x + radius, y);
@@ -196,6 +204,7 @@
       }
 
       function drawComicStrokeText(text, x, y, font, fillStyle, strokeStyle, lineWidth, align) {
+        if (!ctx) return;
         ctx.save();
         ctx.font = font;
         ctx.textAlign = align || "center";
@@ -211,6 +220,7 @@
       }
 
       function drawBackgroundLayer(timeSec, globalProg, shotProgress) {
+        if (!ctx) return;
         const pal = state.palette;
         const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
         grad.addColorStop(0, pal.bgDark);
@@ -254,6 +264,7 @@
       }
 
       function drawLiveAnimeScene(px, py, panelW, panelH, shot, shotIdx, shotProg, timeSec, isSecondary) {
+        if (!ctx) return;
         const pal = state.palette;
         const breathe = Math.sin(timeSec * 3.1 + shotIdx * 1.4);
         const sway = Math.cos(timeSec * 1.9 + shotIdx) * 14;
@@ -264,7 +275,6 @@
         ctx.scale(zoom, zoom);
         ctx.translate(-panelW * 0.5, -panelH * 0.5);
 
-        // Layer 1: Bunker / Anime interior walls & frost viewport
         const wallGrad = ctx.createLinearGradient(0, 0, panelW, panelH);
         wallGrad.addColorStop(0, "#171411");
         wallGrad.addColorStop(0.55, "#101928");
@@ -272,7 +282,6 @@
         ctx.fillStyle = wallGrad;
         ctx.fillRect(0, 0, panelW, panelH);
 
-        // Warm shelter lamp / heater glow
         const warmFlicker = 0.85 + 0.15 * Math.sin(timeSec * 9.5 + shotIdx);
         const warmGrad = ctx.createRadialGradient(panelW * 0.24, panelH * 0.72, 18, panelW * 0.26, panelH * 0.72, panelW * 0.58);
         warmGrad.addColorStop(0, `rgba(251, 146, 60, ${0.34 * warmFlicker})`);
@@ -280,7 +289,6 @@
         ctx.fillStyle = warmGrad;
         ctx.fillRect(0, 0, panelW, panelH);
 
-        // Frosted right/top window showing blizzard outside
         const winX = panelW * 0.56;
         const winY = panelH * 0.12;
         const winW = panelW * 0.36;
@@ -291,7 +299,6 @@
         ctx.strokeStyle = "#334155";
         ctx.strokeRect(winX, winY, winW, winH);
 
-        // Blizzard streaks inside window
         ctx.save();
         ctx.beginPath();
         ctx.rect(winX, winY, winW, winH);
@@ -308,7 +315,6 @@
         }
         ctx.restore();
 
-        // Layer 2: Radar / Dimensional / Tactical rings
         const ringCenterX = panelW * (isSecondary ? 0.58 : 0.44);
         const ringCenterY = panelH * 0.46;
         ctx.save();
@@ -322,14 +328,12 @@
         }
         ctx.restore();
 
-        // Layer 3: Animated anime protagonist / figure silhouette with rim light & breathing motion
         const charX = panelW * (isSecondary ? 0.54 : 0.42) + breathe * 5;
         const charY = panelH * 0.62 + breathe * 4;
 
         ctx.save();
         ctx.translate(charX, charY);
 
-        // Anime rim aura
         const auraGrad = ctx.createRadialGradient(0, -80, 20, 0, -80, 240);
         auraGrad.addColorStop(0, pal.primary + "44");
         auraGrad.addColorStop(1, "rgba(0,0,0,0)");
@@ -338,7 +342,6 @@
         ctx.arc(0, -80, 240, 0, Math.PI * 2);
         ctx.fill();
 
-        // Torso & tactical jacket silhouette
         ctx.fillStyle = "#0b1120";
         ctx.strokeStyle = pal.primary;
         ctx.lineWidth = 4;
@@ -350,7 +353,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Head & spiky anime hair silhouette
         const headTilt = Math.sin(timeSec * 2.2 + shotIdx) * 0.04;
         ctx.save();
         ctx.translate(0, -68 + breathe * 1.4);
@@ -364,7 +366,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Spiky hair tufts
         ctx.fillStyle = "#060913";
         ctx.strokeStyle = pal.primary;
         ctx.lineWidth = 3;
@@ -382,7 +383,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Glowing anime eyes
         const eyeGlow = 0.75 + 0.25 * Math.sin(timeSec * 6 + shotIdx);
         ctx.fillStyle = pal.gold;
         ctx.globalAlpha = eyeGlow;
@@ -394,7 +394,6 @@
 
         ctx.restore();
 
-        // Layer 4: Live snow / blizzard particles across the full scene
         ctx.save();
         for (let i = 0; i < SNOW_STREAKS.length; i++) {
           const s = SNOW_STREAKS[i];
@@ -414,6 +413,7 @@
       }
 
       function drawThreatLevelMeter(px, py, panelW, globalProg, timeSec) {
+        if (!ctx) return;
         const pal = state.palette;
         const pct = Math.round(lerp(14, 99, easeOutCubic(globalProg)));
         const isCritical = pct >= 80;
@@ -468,6 +468,7 @@
       }
 
       function drawPanelCharacters(shot, shotIdx, localTime, shotDur, isRehook, globalProg, timeSec) {
+        if (!ctx) return;
         const pal = state.palette;
         const shotProg = easeInOutCubic(clamp(localTime / Math.max(0.5, shotDur), 0, 1));
 
@@ -665,6 +666,7 @@
       }
 
       function drawImpactFlash(shotIdx, localTime, isRehook, timeSec) {
+        if (!ctx) return;
         const pal = state.palette;
         if (isRehook && localTime >= 0 && localTime < 0.28) {
           const decay = Math.pow(1 - localTime / 0.28, 2);
@@ -699,6 +701,7 @@
       }
 
       function drawVaultHeaderHUD(shot, timeSec, totalDuration) {
+        if (!ctx) return;
         const pal = state.palette;
         const script = state.script || {};
         const seriesTitle = String(script.series_name || "MANHWA VAULT").toUpperCase();
@@ -794,6 +797,7 @@
       }
 
       function drawNarratorCaptionBox(shot, localTime) {
+        if (!ctx) return;
         const text = String(shot.caption_box || "").trim().toUpperCase();
         if (!text) return;
         const pal = state.palette;
@@ -836,6 +840,7 @@
       }
 
       function drawComicSfx(shot, shotIdx, localTime) {
+        if (!ctx) return;
         const sfx = String(shot.sfx_word || "").trim().toUpperCase();
         if (!sfx || localTime < 0.04 || localTime > 1.75) return;
 
@@ -881,7 +886,7 @@
       }
 
       function drawViralCaptions(activeLine, timeSec) {
-        if (!activeLine) return;
+        if (!ctx || !activeLine) return;
         const pal = state.palette;
         const words =
           Array.isArray(activeLine.words) && activeLine.words.length > 0
@@ -978,6 +983,7 @@
       }
 
       function drawBottomBrandStrip() {
+        if (!ctx) return;
         const pal = state.palette;
         ctx.save();
         const stripW = 580;
@@ -1021,6 +1027,9 @@
       }
 
       window.initCompositor = async function (config) {
+        if (!ctx) {
+          throw new Error("2D canvas context unavailable");
+        }
         if (!config || !config.script || !config.lines) {
           throw new Error("initCompositor requires config.script and config.lines");
         }
@@ -1050,7 +1059,7 @@
       };
 
       window.renderFrameToJpeg = function (timeSec, quality) {
-        if (!state.initialized) {
+        if (!state.initialized || !ctx) {
           throw new Error("Compositor not initialized");
         }
         const t = clamp(Number(timeSec) || 0, 0, state.totalDuration);
@@ -1077,7 +1086,7 @@
       };
 
       window.renderCoverToJpeg = function (quality) {
-        if (!state.initialized) {
+        if (!state.initialized || !ctx) {
           throw new Error("Compositor not initialized");
         }
         const pal = state.palette;
