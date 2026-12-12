@@ -20,7 +20,6 @@ def run_ffmpeg(args, label):
 def _scene_filter(scene_idx):
     if scene_idx == 1:
         return (
-            "color=c=#050b18:s=1080x1920:d=0.1,"
             "geq="
             "r='clip(24+65*sin(X*0.008)+35*cos(Y*0.005),0,255)':"
             "g='clip(48+70*cos(X*0.006)+30*sin(Y*0.007),0,255)':"
@@ -33,7 +32,6 @@ def _scene_filter(scene_idx):
 
     if scene_idx == 2:
         return (
-            "color=c=#090407:s=1080x1920:d=0.1,"
             "geq="
             "r='clip(55+110*sin(X*0.012)+45*cos(Y*0.010),0,255)':"
             "g='clip(14+28*cos(X*0.009),0,255)':"
@@ -47,7 +45,6 @@ def _scene_filter(scene_idx):
 
     if scene_idx == 3:
         return (
-            "color=c=#060412:s=1080x1920:d=0.1,"
             "geq="
             "r='clip(35+95*sin((X-540)*0.014)*cos((Y-840)*0.014),0,255)':"
             "g='clip(24+85*cos((X-540)*0.011)+40*sin((Y-840)*0.012),0,255)':"
@@ -57,7 +54,6 @@ def _scene_filter(scene_idx):
         )
 
     return (
-        "color=c=#040914:s=1080x1920:d=0.1,"
         "geq="
         "r='clip(18+65*cos(Y*0.006)+35*sin(X*0.005),0,255)':"
         "g='clip(42+95*sin(X*0.007)+35*cos(Y*0.004),0,255)':"
@@ -89,6 +85,10 @@ def build_scenes(char_key="zhang_yi", out_dir=OUT_DIR, force=False):
 
         run_ffmpeg(
             [
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=#050b18:s=1080x1920:d=1",
                 "-vf",
                 _scene_filter(scene_idx),
                 "-frames:v",
