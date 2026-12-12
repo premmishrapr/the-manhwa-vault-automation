@@ -26,7 +26,7 @@ function parseArgs(argv) {
     outVideo: DEFAULT_OUT_VIDEO,
     outThumb: DEFAULT_OUT_THUMB,
     allowPlaceholder: false,
-    workers: Math.max(1, Math.min(4, Number(process.env.WORKERS || 2) || 2)),
+    workers: Math.max(1, Math.min(4, Number(process.env.WORKERS || 3) || 3)),
   };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
@@ -36,7 +36,7 @@ function parseArgs(argv) {
     else if (t === "--manifest" && argv[i + 1]) opts.manifest = path.resolve(__dirname, argv[++i]);
     else if (t === "--out-video" && argv[i + 1]) opts.outVideo = path.resolve(__dirname, argv[++i]);
     else if (t === "--out-thumb" && argv[i + 1]) opts.outThumb = path.resolve(__dirname, argv[++i]);
-    else if (t === "--workers" && argv[i + 1]) opts.workers = Math.max(1, Math.min(4, Number(argv[++i]) || 2));
+    else if (t === "--workers" && argv[i + 1]) opts.workers = Math.max(1, Math.min(4, Number(argv[++i]) || 3));
     else if (t === "--allow-placeholder") opts.allowPlaceholder = true;
   }
   return opts;
@@ -200,6 +200,7 @@ async function runRender(opts) {
   const imagesPayload = {
     cover: fileToDataUrl(assetsManifest.cover_path),
     characters: {},
+    shotScenes: [],
   };
 
   for (const [charKey, charInfo] of Object.entries(assetsManifest.characters || {})) {
@@ -210,6 +211,14 @@ async function runRender(opts) {
     if (imagesPayload.characters[charKey].length === 0) {
       throw new Error(`No readable image files encoded for character "${charKey}"`);
     }
+  }
+
+  if (Array.isArray(assetsManifest.shot_scenes)) {
+    imagesPayload.shotScenes = assetsManifest.shot_scenes.map((sc) => ({
+      shot_index: Number(sc.shot_index ?? 0),
+      character_key: sc.character_key || "",
+      dataUrl: fileToDataUrl(sc.image_path),
+    }));
   }
 
   const compositorConfig = {
@@ -232,8 +241,7 @@ async function runRender(opts) {
     fs.mkdirSync(path.dirname(opts.outVideo), { recursive: true });
     fs.mkdirSync(path.dirname(opts.outThumb), { recursive: true });
 
-    // Render 9:16 Comic Cover Thumbnail
-    const coverDataUrl = await pool.pages[0].evaluate(() => window.renderCoverToJpeg(0.93));
+    const coverDataUrl = await pool.pages[0].evaluate(() => window.renderCoverToJpeg(0.94));
     const coverBuf = dataUrlToBuffer(coverDataUrl);
     fs.writeFileSync(opts.outThumb, coverBuf);
     console.log(`[render.mjs] Rendered thumbnail -> ${opts.outThumb} (${coverBuf.length} bytes)`);
@@ -241,6 +249,7 @@ async function runRender(opts) {
     const fps = Number(process.env.RENDER_FPS || linesData.fps || 60);
     const totalDuration = Number(linesData.total_duration || 48.0);
     const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
+    const frameQuality = Number(process.env.FRAME_JPEG_QUALITY || 0.82);
 
     const ffmpegArgs = [
       "-y",
@@ -263,9 +272,9 @@ async function runRender(opts) {
       "-r",
       String(fps),
       "-crf",
-      "18",
+      "19",
       "-preset",
-      "medium",
+      "veryfast",
       "-c:a",
       "copy",
       "-shortest",
@@ -291,7 +300,7 @@ async function runRender(opts) {
         const timeSec = frameIdx / fps;
         const page = pool.pages[w];
         batchPromises.push(
-          page.evaluate((t) => window.renderFrameToJpeg(t, 0.92), timeSec)
+          page.evaluate(([t, q]) => window.renderFrameToJpeg(t, q), [timeSec, frameQuality])
         );
       }
 
@@ -308,7 +317,7 @@ async function runRender(opts) {
       }
 
       const completed = Math.min(totalFrames, baseFrame + opts.workers);
-      if (completed % 240 === 0 || completed === totalFrames) {
+      if (completed % 300 === 0 || completed === totalFrames) {
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
         console.log(`[render.mjs] Rendered ${completed}/${totalFrames} frames (${elapsed}s)`);
       }
