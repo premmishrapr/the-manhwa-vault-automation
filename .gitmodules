@@ -1,0 +1,3 @@
+[submodule "external/vedGen"]
+	path = external/vedGen
+	url = https://github.com/HarisUmer/vedGen.git
