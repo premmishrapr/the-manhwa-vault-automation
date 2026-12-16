@@ -35,6 +35,8 @@ assets/characters/*.jpeg
 assets/characters/*.webp
 !assets/character_registry.json
 !assets/character_engine.mjs
+!assets/bgm/
+!assets/bgm/*
 
 # Local skills, staging scratch & OS files
 skills/

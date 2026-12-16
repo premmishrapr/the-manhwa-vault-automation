@@ -137,6 +137,24 @@ def find_series_continuity(series_name, current_part_num=1):
     return playlist_id, best_prev_url
 
 
+def get_top_performing_hooks(limit=3):
+    """Return top-viewed topics from published.json so Gemini mimics proven viral hooks."""
+    records = load_published_records()
+    ranked = [r for r in records if int(r.get("views") or 0) > 0]
+    if not ranked:
+        return []
+    ranked.sort(key=lambda r: int(r.get("views") or 0), reverse=True)
+    return [
+        {
+            "series_name": r.get("series_name", ""),
+            "topic": r.get("topic", ""),
+            "views": int(r.get("views") or 0),
+            "engagement_pct": float(r.get("engagement_pct") or 0.0),
+        }
+        for r in ranked[:limit]
+    ]
+
+
 def build_dynamic_hashtags(series_name, category, allowed_keys, character_metadata):
     """Build 5-6 laser-targeted hashtags for the specific series and characters."""
     candidates = ["shorts", "manhwa", "manhwarecap", "animelore"]
@@ -463,6 +481,18 @@ def build_gemini_prompt(row, allowed_keys, character_metadata, part_num, total_p
         )
     )
 
+    top_hooks = get_top_performing_hooks(limit=3)
+    winning_block = ""
+    if top_hooks:
+        bullets = "\n".join(
+            f'- "{h["topic"]}" ({h["series_name"]}, {h["views"]} views, {h["engagement_pct"]:.2f}% eng)'
+            for h in top_hooks
+        )
+        winning_block = (
+            "\nPROVEN TOP-PERFORMING HOOKS ON THIS CHANNEL (match this curiosity intensity and pacing):\n"
+            f"{bullets}\n"
+        )
+
     return f"""You are the head writer and viral YouTube Shorts director for the US channel "The Manhwa Vault" (@ManhwaVaultDaily).
 Write an ultra-high-retention, canon-accurate Manhwa / Anime / Manga dark lore breakdown script engineered for 70%+ Stayed-to-Watch and 100%+ Loop Retention:
 
@@ -476,6 +506,7 @@ Episode Details:
 - Notes: {row['Notes']}
 
 {next_part_block}
+{winning_block}
 
 STRICT CANON CHARACTER LOCK:
 You may ONLY select `character_key` and optional `secondary_character_key` from these exact canonical keys:

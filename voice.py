@@ -1,11 +1,16 @@
 import argparse
+import array
 import asyncio
+import hashlib
 import json
+import math
 import os
+import random
 import re
 import shutil
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
 DEFAULT_VOICE = os.environ.get("TTS_VOICE", "en-US-AndrewNeural")
@@ -299,6 +304,160 @@ def choose_interline_gap(line_idx, total_lines, shot_preset):
     return 0.035
 
 
+def choose_bgm_style(script_data):
+    arc_theme = str(script_data.get("arc_theme") or "cosmic_infinity").strip().lower()
+    sr_raw = str(script_data.get("sr_no") or "1").strip()
+    try:
+        idx = int(float(sr_raw))
+    except ValueError:
+        idx = sum(ord(c) for c in sr_raw)
+    if arc_theme in {"scarlet_chaos", "symbiote_abyss"}:
+        return "dark_phonk" if idx % 2 == 1 else "cyber_tension"
+    if arc_theme in {"doom_emerald", "gamma_horror"}:
+        return "abyss_orchestral" if idx % 2 == 1 else "dark_phonk"
+    return ("cyber_tension", "dark_phonk", "abyss_orchestral")[idx % 3]
+
+
+def find_custom_bgm_track(script_data):
+    bgm_dir = Path(__file__).resolve().parent / "assets" / "bgm"
+    if not bgm_dir.exists():
+        return None
+    exts = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
+    tracks = sorted(
+        p for p in bgm_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in exts and p.stat().st_size > 1024
+    )
+    if not tracks:
+        return None
+    seed_str = f"{script_data.get('sr_no', '')}|{script_data.get('series_name', '')}"
+    idx = int(hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8], 16) % len(tracks)
+    return tracks[idx]
+
+
+def synthesize_dark_anime_bgm_loop(loop_wav_path, style="cyber_tension"):
+    """Synthesize a seamless 4-bar stereo dark anime/phonk score loop in pure Python stdlib."""
+    profiles = {
+        "dark_phonk": {
+            "bpm": 126.0,
+            "bass": [36.71, 36.71, 43.65, 32.70],      # D1, D1, F1, C1
+            "bell": [587.33, 698.46, 659.25, 523.25],  # D5, F5, E5, C5
+            "pad": [146.83, 174.61, 220.00],           # Dm triad
+            "hat": True,
+        },
+        "cyber_tension": {
+            "bpm": 112.0,
+            "bass": [55.00, 43.65, 49.00, 41.20],      # A1, F1, G1, E1
+            "bell": [440.00, 523.25, 659.25, 493.88],  # A4, C5, E5, B4
+            "pad": [110.00, 130.81, 164.81],           # Am triad
+            "hat": True,
+        },
+        "abyss_orchestral": {
+            "bpm": 94.0,
+            "bass": [41.20, 41.20, 49.00, 38.89],      # E1, E1, G1, D#1
+            "bell": [329.63, 392.00, 493.88, 369.99],  # E4, G4, B4, F#4
+            "pad": [82.41, 98.00, 123.47],             # Em triad
+            "hat": False,
+        },
+    }
+    cfg = profiles.get(style, profiles["cyber_tension"])
+    bpm = cfg["bpm"]
+    beat_sec = 60.0 / bpm
+    bar_sec = beat_sec * 4.0
+    loop_sec = bar_sec * 4.0
+    n_samples = int(round(loop_sec * SAMPLE_RATE))
+
+    samples_per_beat = beat_sec * SAMPLE_RATE
+    samples_per_eighth = samples_per_beat * 0.5
+    samples_per_bar = bar_sec * SAMPLE_RATE
+
+    rng = random.Random(616)
+    buf = array.array("h", [0] * (n_samples * 2))
+    two_pi = 2.0 * math.pi
+    bass_freqs = cfg["bass"]
+    bell_freqs = cfg["bell"]
+    pad_freqs = cfg["pad"]
+    use_hat = cfg["hat"]
+
+    bass_phase = 0.0
+    bell_phase = 0.0
+    for i in range(n_samples):
+        t = i / SAMPLE_RATE
+        bar_idx = min(3, int(i / samples_per_bar))
+        beat_pos = (i % samples_per_beat) / SAMPLE_RATE
+        eighth_pos = (i % samples_per_eighth) / SAMPLE_RATE
+        eighth_idx = int(i / samples_per_eighth) % 8
+
+        # 1. Warm atmospheric minor pad (loop-periodic via integer bar cycles)
+        pad_l = 0.0
+        pad_r = 0.0
+        swell = 0.78 + 0.22 * math.sin(two_pi * (t / bar_sec))
+        for p_idx, pf in enumerate(pad_freqs):
+            detune = 1.0025 if p_idx % 2 else 0.9975
+            s_l = math.sin(two_pi * pf * t)
+            s_r = math.sin(two_pi * pf * detune * t)
+            pad_l += s_l * 0.085
+            pad_r += s_r * 0.085
+        pad_l *= swell
+        pad_r *= swell
+
+        # 2. Sub-808 bass pulse on beat 1 & 2.5
+        bf = bass_freqs[bar_idx]
+        bass_phase += two_pi * bf / SAMPLE_RATE
+        if bass_phase > two_pi:
+            bass_phase -= two_pi
+        bar_local = (i % samples_per_bar) / SAMPLE_RATE
+        sub_env = math.exp(-3.4 * bar_local)
+        if bar_local >= beat_sec * 1.5:
+            sub_env = max(sub_env, 0.82 * math.exp(-4.2 * (bar_local - beat_sec * 1.5)))
+        sub_sig = math.tanh(1.45 * math.sin(bass_phase)) * 0.34 * sub_env
+
+        # 3. Tight low kick thump on beats 0 and 2
+        beat_in_bar = int((i % samples_per_bar) / samples_per_beat)
+        kick_sig = 0.0
+        if beat_in_bar in (0, 2) and beat_pos < 0.20:
+            k_freq = 44.0 + 78.0 * math.exp(-26.0 * beat_pos)
+            kick_sig = math.sin(two_pi * k_freq * beat_pos) * math.exp(-16.0 * beat_pos) * 0.42
+
+        # 4. Crisp dark phonk/anime bell motif on alternating eighths
+        bell_f = bell_freqs[(eighth_idx + bar_idx) % len(bell_freqs)]
+        bell_phase += two_pi * bell_f / SAMPLE_RATE
+        if bell_phase > two_pi:
+            bell_phase -= two_pi
+        bell_gate = 1.0 if eighth_idx in (0, 2, 3, 5, 6) else 0.35
+        bell_env = math.exp(-9.5 * eighth_pos) * bell_gate
+        bell_raw = (math.sin(bell_phase) + 0.28 * math.sin(bell_phase * 2.0)) * 0.14 * bell_env
+
+        # 5. Soft muted dark hi-hat tick on off-beats
+        hat_sig = 0.0
+        if use_hat and (eighth_idx % 2 == 1) and eighth_pos < 0.045:
+            hat_sig = (rng.random() * 2.0 - 1.0) * math.exp(-85.0 * eighth_pos) * 0.055
+
+        # Subtle stereo width on bell/hat, mono-centered sub/kick
+        mono_core = sub_sig + kick_sig
+        pan_shift = 0.25 if (eighth_idx % 2 == 0) else -0.25
+        l_val = mono_core + pad_l + bell_raw * (1.0 - pan_shift) + hat_sig * 0.85
+        r_val = mono_core + pad_r + bell_raw * (1.0 + pan_shift) + hat_sig * 1.15
+
+        # Gentle fade at exact 4-bar boundary to eliminate any click on loop wrap
+        edge_fade = 1.0
+        fade_n = int(0.015 * SAMPLE_RATE)
+        if i < fade_n:
+            edge_fade = i / fade_n
+        elif i > n_samples - fade_n:
+            edge_fade = (n_samples - i) / fade_n
+
+        l_clamped = max(-0.95, min(0.95, l_val * edge_fade))
+        r_clamped = max(-0.95, min(0.95, r_val * edge_fade))
+        buf[i * 2] = int(l_clamped * 32767)
+        buf[i * 2 + 1] = int(r_clamped * 32767)
+
+    with wave.open(str(loop_wav_path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(buf.tobytes())
+
+
 def master_broadcast_audio(
     voice_concat_wav,
     out_m4a_path,
@@ -307,7 +466,9 @@ def master_broadcast_audio(
     cliffhanger_start,
     rehook_start,
     temp_dir,
+    script_data=None,
 ):
+    script_data = script_data or {}
     voice_master_wav = temp_dir / "voice_master.wav"
     run_cmd(
         [
@@ -330,39 +491,44 @@ def master_broadcast_audio(
     )
 
     bed_wav = temp_dir / "tension_bed.wav"
-    fade_out_start = max(1.0, total_duration - 1.2)
-    bed_expr = (
-        "0.22*sin(2*PI*55*t)*(0.75+0.25*sin(2*PI*1.6*t))"
-        "+0.12*sin(2*PI*82.41*t)*(0.7+0.3*sin(2*PI*0.4*t))"
-        "+0.06*sin(2*PI*110*t)*(0.5+0.5*sin(2*PI*3.2*t))"
-    )
+    fade_out_start = max(1.0, total_duration - 1.1)
+    custom_bgm = find_custom_bgm_track(script_data)
+    if custom_bgm is not None:
+        print(f"[voice.py] Using custom BGM track: {custom_bgm.name}", flush=True)
+        bgm_source = custom_bgm
+        bgm_filter = (
+            f"highpass=f=45,lowpass=f=12000,loudnorm=I=-23:TP=-2:LRA=7,"
+            f"afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_start:.4f}:d=1.0,"
+            "aformat=sample_rates=48000:channel_layouts=stereo"
+        )
+    else:
+        style = choose_bgm_style(script_data)
+        print(f"[voice.py] Synthesizing dark anime score (style={style})", flush=True)
+        bgm_source = temp_dir / "bgm_loop.wav"
+        synthesize_dark_anime_bgm_loop(bgm_source, style=style)
+        bgm_filter = (
+            f"lowpass=f=6500,volume=0.42,"
+            f"afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_start:.4f}:d=1.0,"
+            "aformat=sample_rates=48000:channel_layouts=stereo"
+        )
+
     run_cmd(
         [
             "ffmpeg",
             "-y",
-            "-f",
-            "lavfi",
+            "-stream_loop",
+            "-1",
             "-i",
-            f"aevalsrc={bed_expr}:s={SAMPLE_RATE}:d={total_duration:.4f}",
-            "-f",
-            "lavfi",
-            "-i",
-            f"anoisesrc=color=brown:seed=616:r={SAMPLE_RATE}:d={total_duration:.4f}",
-            "-filter_complex",
-            (
-                "[0:a]lowpass=f=320,volume=0.35[drone];"
-                "[1:a]bandpass=f=240:w=180,volume=0.22[tex];"
-                "[drone][tex]amix=inputs=2:normalize=0,"
-                f"afade=t=in:st=0:d=0.45,afade=t=out:st={fade_out_start:.4f}:d=1.1,"
-                "aformat=sample_rates=48000:channel_layouts=stereo[bed]"
-            ),
-            "-map",
-            "[bed]",
+            str(bgm_source),
+            "-t",
+            f"{total_duration:.4f}",
+            "-af",
+            bgm_filter,
             "-c:a",
             "pcm_s16le",
             str(bed_wav),
         ],
-        "synthesize tension bed",
+        "prepare dark anime BGM bed",
     )
 
     hook_drop_wav = temp_dir / "sfx_hook_drop.wav"
@@ -776,6 +942,7 @@ async def build_voiceover_and_mix(
             cliffhanger_start=cliffhanger_start,
             rehook_start=rehook_start,
             temp_dir=temp_dir,
+            script_data=script_data,
         )
 
         final_audio_dur = probe_duration(out_audio_path)

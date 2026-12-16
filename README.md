@@ -14,16 +14,18 @@ Produces 9:16 vertical (`1080x1920`, `30 FPS`, `30–42s`) dark anime/manhwa lor
 
 | Component | Purpose |
 | --- | --- |
-| `orchestrate.py` | Google Sheets queue, Next-Part Memory, US Eastern (`America/New_York`) daily cap, Gemini script director (`google-genai`), series playlist & YouTube upload engine |
-| `voice.py` | `edge-tts` word-boundary synthesis, silence trimming, tight loop padding, FFmpeg broadcast voice mastering + dark tension score + synced micro-SFX |
+| `orchestrate.py` | Google Sheets queue, Next-Part Memory, US Eastern (`America/New_York`) daily cap, Gemini script director (`google-genai`) with analytics hook feedback, series playlist & YouTube upload engine |
+| `voice.py` | `edge-tts` word-boundary synthesis, silence trimming, tight loop padding, FFmpeg broadcast voice mastering + multi-style dark anime/phonk BGM (`assets/bgm/` or built-in synth) + synced micro-SFX |
 | `scripts/generate_anime_shots.py` | Per-shot 9:16 dark manhwa/anime scene generation (`Pollinations.ai` Flux/Turbo with coherent character visual anchors + fallback recycling) |
+| `scripts/sync_analytics.py` | Syncs YouTube Shorts Views, Likes, Comments, and Engagement % into `published.json` and Google Sheets (`Performance` tab) |
 | `assets/character_registry.json` | Canonical character registry with aliases, theme accents, and visual consistency descriptors |
 | `assets/character_engine.mjs` | AniList / Jikan / local cache fallback asset resolver |
-| `compositor.html` | 9:16 HTML5 Canvas anime motion compositor (safe-zone pop-in captions, animated hook stamps, speed lines, SFX pops, progress bar, cover thumbnail renderer) |
+| `compositor.html` | 9:16 HTML5 Canvas anime motion compositor (diagonal `characterClash` VS split-screens, 2s visual sub-cuts, safe-zone pop-in captions, animated hook stamps, manga SFX pops, progress bar, cover thumbnail renderer) |
 | `render.mjs` | Multi-worker headless Chromium pool (`WORKERS=2`) piping JPEG frames into FFmpeg (`libx264`, `yuv420p`, `30 FPS`) muxed with `audio/mix.m4a` |
 | `scripts/get_youtube_token.py` | Local OAuth2 helper for generating `GOOGLE_REFRESH_TOKEN` with upload, playlist, and comment scopes |
 | `scripts/check_secrets.py` | Secret-leak guard run in CI to verify no credentials or private key files are tracked |
 | `.github/workflows/daily-shorts.yml` | US peak-hour GitHub Actions cron schedule (`schedule` + `workflow_dispatch`) |
+| `.github/workflows/sync-analytics.yml` | Daily YouTube Shorts metrics sync workflow updating `published.json` & `Performance` Sheet tab |
 
 ---
 

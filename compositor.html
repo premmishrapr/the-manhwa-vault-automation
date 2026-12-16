@@ -229,6 +229,122 @@
         return state.shotImages[0] || state.coverImg || null;
       }
 
+      function getSecondaryClashImage(shot, shotIdx, primaryImg) {
+        const secKey = shot?.secondary_character_key;
+        if (secKey && state.characterImages[secKey]?.length) {
+          const imgs = state.characterImages[secKey];
+          const distinct = imgs.find((im) => im && im !== primaryImg);
+          if (distinct) return distinct;
+        }
+        const total = state.shotImages.length;
+        if (total > 1) {
+          for (let offset = 1; offset < total; offset++) {
+            const candidate = state.shotImages[(shotIdx + offset) % total];
+            if (candidate && candidate !== primaryImg) return candidate;
+          }
+        }
+        return null;
+      }
+
+      function drawCharacterClashSplit(primaryImg, secondaryImg, cam, localTime, timeSec) {
+        const pal = state.palette;
+        const slashYLeft = HEIGHT * 0.56;
+        const slashYRight = HEIGHT * 0.40;
+        const slideIn = easeOutCubic(clamp(localTime / 0.22, 0, 1));
+        const slideOffset = (1 - slideIn) * 140;
+
+        // Top-Left panel: Primary character / shot
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(WIDTH, 0);
+        ctx.lineTo(WIDTH, slashYRight);
+        ctx.lineTo(0, slashYLeft);
+        ctx.closePath();
+        ctx.clip();
+        drawImageCoverSafe(
+          primaryImg,
+          0,
+          0,
+          WIDTH,
+          slashYLeft + 40,
+          cam.zoom + 0.04,
+          cam.panX - slideOffset,
+          cam.panY,
+          0.26
+        );
+        ctx.restore();
+
+        // Bottom-Right panel: Rival / Secondary character
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(0, slashYLeft);
+        ctx.lineTo(WIDTH, slashYRight);
+        ctx.lineTo(WIDTH, HEIGHT);
+        ctx.lineTo(0, HEIGHT);
+        ctx.closePath();
+        ctx.clip();
+        drawImageCoverSafe(
+          secondaryImg,
+          0,
+          slashYRight - 40,
+          WIDTH,
+          HEIGHT - slashYRight + 40,
+          cam.zoom + 0.06,
+          -cam.panX + slideOffset,
+          -cam.panY * 0.75,
+          0.24
+        );
+        ctx.restore();
+
+        // Glowing diagonal manga slash divider
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#02040A";
+        ctx.lineWidth = 24;
+        ctx.beginPath();
+        ctx.moveTo(-20, slashYLeft + 4);
+        ctx.lineTo(WIDTH + 20, slashYRight - 4);
+        ctx.stroke();
+
+        ctx.shadowColor = pal.primary;
+        ctx.shadowBlur = 26;
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(-20, slashYLeft + 4);
+        ctx.lineTo(WIDTH + 20, slashYRight - 4);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-20, slashYLeft + 4);
+        ctx.lineTo(WIDTH + 20, slashYRight - 4);
+        ctx.stroke();
+
+        // Center VS diamond clash emblem during first 1.25s
+        if (localTime < 1.25) {
+          const vsAlpha = localTime > 0.9 ? 1 - clamp((localTime - 0.9) / 0.35, 0, 1) : 1;
+          const vsScale = lerp(1.5, 1.0, easeOutCubic(clamp(localTime / 0.18, 0, 1)));
+          const midX = WIDTH * 0.5;
+          const midY = (slashYLeft + slashYRight) * 0.5;
+          ctx.globalAlpha = vsAlpha;
+          ctx.translate(midX, midY);
+          ctx.scale(vsScale, vsScale);
+          ctx.rotate(-0.08);
+          roundRectPath(-56, -40, 112, 80, 16);
+          ctx.fillStyle = "rgba(5, 8, 18, 0.94)";
+          ctx.fill();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = pal.gold;
+          ctx.stroke();
+          drawStrokeText("VS", 0, 3, `900 48px ${FONT_DISPLAY}`, pal.gold, "#000000", 10, "center");
+        }
+        ctx.restore();
+      }
+
       function drawAnimeSpeedLines(alpha, accentColor, timeSec) {
         if (alpha <= 0.01) return;
         ctx.save();
@@ -341,11 +457,21 @@
           panX = lerp(20, -20, prog) + breatheX;
         }
 
-        // Mid-shot subtle camera punch on longer shots so energy never plateaus
-        if (shotDur > 3.1) {
-          const midLocal = localTime - shotDur * 0.52;
-          if (midLocal >= 0 && midLocal < 0.24) {
-            zoom += (1 - easeOutCubic(midLocal / 0.24)) * 0.035;
+        // 2-second visual sub-cut on longer shots so framing & motion shift crisply
+        const hasSubCut = shotDur > 3.0;
+        const subCutTime = shotDur * 0.50;
+        const inPhase2 = hasSubCut && localTime >= subCutTime;
+        if (inPhase2) {
+          const subLocal = localTime - subCutTime;
+          const subProg = easeInOutCubic(clamp(subLocal / Math.max(0.4, shotDur - subCutTime), 0, 1));
+          zoom = 1.19 + subProg * 0.10;
+          panX = (shotIdx % 2 === 0 ? 1 : -1) * lerp(24, -22, subProg) + breatheX;
+          panY = lerp(-18, 10, subProg) + breatheY;
+          if (subLocal < 0.16) {
+            const subDecay = 1 - subLocal / 0.16;
+            zoom += (1 - easeOutCubic(subLocal / 0.16)) * 0.045;
+            panX += Math.sin(subLocal * 210) * subDecay * 9;
+            panY += Math.cos(subLocal * 250) * subDecay * 7;
           }
         }
 
@@ -365,7 +491,8 @@
         return {
           zoom: zoom + punchZoom,
           panX: panX + shakeX,
-          panY: panY + shakeY
+          panY: panY + shakeY,
+          inPhase2
         };
       }
 
@@ -380,8 +507,14 @@
 
         const currImg = getShotImage(shot, shotIdx);
         const cam = computeShotCamera(shot, shotIdx, localTime, shotDur, isRehook, timeSec);
-        if (currImg) {
-          drawImageCoverSafe(currImg, 0, 0, WIDTH, HEIGHT, cam.zoom, cam.panX, cam.panY, 0.32);
+        const secondaryImg = shot.preset === "characterClash"
+          ? getSecondaryClashImage(shot, shotIdx, currImg)
+          : null;
+
+        if (currImg && secondaryImg && secondaryImg !== currImg) {
+          drawCharacterClashSplit(currImg, secondaryImg, cam, localTime, timeSec);
+        } else if (currImg) {
+          drawImageCoverSafe(currImg, 0, 0, WIDTH, HEIGHT, cam.zoom, cam.panX, cam.panY, cam.inPhase2 ? 0.25 : 0.32);
         }
 
         // Brief cross-fade from previous shot on cut entry
@@ -412,8 +545,9 @@
         }
       }
 
-      function drawImpactFlash(shotIdx, localTime, isRehook) {
+      function drawImpactFlash(shotIdx, localTime, shotDur, isRehook) {
         const pal = state.palette;
+        const subLocal = shotDur > 3.0 ? localTime - shotDur * 0.50 : -1;
         if (isRehook && localTime >= 0 && localTime < 0.28) {
           const decay = Math.pow(1 - localTime / 0.28, 2);
           ctx.save();
@@ -436,6 +570,13 @@
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
           ctx.globalAlpha = (shotIdx === 0 ? 0.24 : 0.30) * decay;
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.restore();
+        } else if (subLocal >= 0 && subLocal < 0.10) {
+          const decay = Math.pow(1 - subLocal / 0.10, 2);
+          ctx.save();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.globalAlpha = 0.18 * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           ctx.restore();
         }
@@ -748,7 +889,7 @@
 
         drawFullScreenShot(shot, lineIdx, localTime, shotDur, isRehook, t);
         drawAnimeAtmosphere(t, lineIdx);
-        drawImpactFlash(lineIdx, localTime, isRehook);
+        drawImpactFlash(lineIdx, localTime, shotDur, isRehook);
         drawTopHud(t);
         drawHookAndSfxOverlays(shot, lineIdx, localTime, t);
         drawViralCaptions(line, t);
