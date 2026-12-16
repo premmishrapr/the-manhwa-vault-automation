@@ -1,0 +1,129 @@
+{
+  "default_saga_id": "global_freeze_arc1",
+  "sagas": [
+    {
+      "saga_id": "global_freeze_arc1",
+      "series_name": "Global Freeze: I Created an Apocalypse Shelter",
+      "chapter_range": "Chapters 1–28",
+      "arc_label": "Arc 1: Betrayal, Rebirth & The 10-Billion Warehouse Heist",
+      "arc_theme": "cosmic_infinity",
+      "year": "2023",
+      "primary_characters": "Zhang Yi, Greedy Neighbors, Fang Yuqing",
+      "target_minutes": 9,
+      "youtube_hook_angle": "He died saving his neighbors—then woke up 30 days before the -70°C Ice Age with infinite storage.",
+      "chapters": [
+        {
+          "chapter_title": "CHAPTER 1 • THE -70°C BETRAYAL",
+          "beats": "December 2050 supernova freezes Earth to -70°C. Kind-hearted Zhang Yi shares his last rations with neighbors, only for Fang Yuqing and building thugs to ambush, murder, and eat him alive."
+        },
+        {
+          "chapter_title": "CHAPTER 2 • REBORN 30 DAYS EARLY",
+          "beats": "Zhang Yi wakes up one month before the freeze with a limitless spatial pocket dimension where time stops permanently—food never spoils, hot meals stay boiling forever."
+        },
+        {
+          "chapter_title": "CHAPTER 3 • THE 10-BILLION WAREHOUSE HEIST",
+          "beats": "Using his Walmart warehouse supervisor access and emptied credit lines, Zhang Yi secretly drains billions of yuan in rice, steak, medicine, fuel, weapons, and luxury stock overnight."
+        },
+        {
+          "chapter_title": "CHAPTER 4 • THE MISSILE-PROOF DOOMSDAY BUNKER",
+          "beats": "He hires elite fortress engineers with fake demolition cover stories to weld armor-grade steel walls, triple-layer thermal insulation, backup generators, and hidden sniper slits inside his apartment."
+        },
+        {
+          "chapter_title": "CHAPTER 5 • DAY ONE OF THE ENDLESS FREEZE",
+          "beats": "When the red blizzard hits and power grids collapse across the city, Zhang Yi pours hot coffee beside a fireplace while the exact neighbors who killed him freeze in the dark."
+        }
+      ]
+    },
+    {
+      "saga_id": "global_freeze_arc2",
+      "series_name": "Global Freeze: I Created an Apocalypse Shelter",
+      "chapter_range": "Chapters 29–65",
+      "arc_label": "Arc 2: The 100-Neighbor Mob Siege & Cold Revenge",
+      "arc_theme": "cosmic_infinity",
+      "year": "2023",
+      "primary_characters": "Zhang Yi, Chen Zhenghao, Sun Zhichao, Fang Yuqing, Doctor Zhou Ke'er",
+      "target_minutes": 9,
+      "youtube_hook_angle": "100 starving neighbors brought sledgehammers to his steel door—not knowing he built a slaughterhouse.",
+      "chapters": [
+        {
+          "chapter_title": "CHAPTER 1 • MORAL BLACKMAIL FAILS",
+          "beats": "Building bully Chen Zhenghao and manipulative Fang Yuqing try shaming Zhang Yi in the group chat to force him to share food, only for Zhang Yi to mock them with steaming steak photos."
+        },
+        {
+          "chapter_title": "CHAPTER 2 • THE SECRET WARNING",
+          "beats": "Honest physician Doctor Zhou Ke'er slips Zhang Yi quiet intel about the mob's tools and loyalty cracks, earning his first cautious alliance inside the building."
+        },
+        {
+          "chapter_title": "CHAPTER 3 • THE 100-NEIGHBOR SIEGE",
+          "beats": "Freezing thugs drag welding torches, crowbars, and battering rams to Zhang Yi's door, expecting thin drywall—and watch their steel tools shatter against military armor plate."
+        },
+        {
+          "chapter_title": "CHAPTER 4 • COLD COUNTERSTRIKE",
+          "beats": "Zhang Yi unleashes lethal defense traps and precision crossbow shots through reinforced firing ports, crushing the first wave in seconds."
+        },
+        {
+          "chapter_title": "CHAPTER 5 • STARVATION TURNS THEM ON EACH OTHER",
+          "beats": "Cut off from warmth and humiliated in -70°C darkness, Chen Zhenghao and Sun Zhichao's fragile alliance implodes while Zhang Yi watches cleanly on security feeds."
+        }
+      ]
+    },
+    {
+      "saga_id": "global_freeze_arc3",
+      "series_name": "Global Freeze: I Created an Apocalypse Shelter",
+      "chapter_range": "Chapters 66–115",
+      "arc_label": "Arc 3: Armed Gangs, Corrupt Enforcers & City Rule",
+      "arc_theme": "scarlet_chaos",
+      "year": "2023",
+      "primary_characters": "Zhang Yi, Doctor Zhou Ke'er, Chen Zhenghao",
+      "target_minutes": 10,
+      "youtube_hook_angle": "Armed gangs thought guns could crack his bunker—until Zhang Yi hunted them in the blizzard.",
+      "chapters": [
+        {
+          "chapter_title": "CHAPTER 1 • OUTSIDE FACTIONS MOVE IN",
+          "beats": "With building survivors broken, armed street gangs and rogue security squads cross frozen blocks hunting hidden supply caches."
+        },
+        {
+          "chapter_title": "CHAPTER 2 • SNOWMOBILE AMBUSH",
+          "beats": "Using his spatial inventory to summon vehicles and weapons instantaneously from thin air, Zhang Yi turns the whiteout into an ambush ground."
+        },
+        {
+          "chapter_title": "CHAPTER 3 • THE BUNKER MEDICAL WING",
+          "beats": "Doctor Zhou Ke'er stabilizes Zhang Yi's inner circle inside the fortress while rival shelters collapse from frostbite and mutiny."
+        },
+        {
+          "chapter_title": "CHAPTER 4 • TOTAL DISTRICT DOMINION",
+          "beats": "Zhang Yi dismantles rival gang leaders one by one, claiming weapons caches and locking down total control over the frozen sector."
+        }
+      ]
+    },
+    {
+      "saga_id": "global_freeze_arc4",
+      "series_name": "Global Freeze: I Created an Apocalypse Shelter",
+      "chapter_range": "Chapters 116–180",
+      "arc_label": "Arc 4: Underground Bases, Mutants & Superhuman Awakening",
+      "arc_theme": "symbiote_abyss",
+      "year": "2023",
+      "primary_characters": "Zhang Yi, Doctor Zhou Ke'er",
+      "target_minutes": 10,
+      "youtube_hook_angle": "The -80°C freeze mutated humans into monsters—and Zhang Yi's spatial power evolved with them.",
+      "chapters": [
+        {
+          "chapter_title": "CHAPTER 1 • THE MUTANT EVOLUTION",
+          "beats": "Extreme cosmic radiation beneath the blizzard awakens terrifying abilities in survivors who endured near-death starvation."
+        },
+        {
+          "chapter_title": "CHAPTER 2 • HIDDEN UNDERGROUND BASES",
+          "beats": "Official underground bunkers emerge with ruthless warlords demanding tribute from surface survivors."
+        },
+        {
+          "chapter_title": "CHAPTER 3 • SPATIAL DIMENSION AWAKENED",
+          "beats": "Zhang Yi pushes his pocket space beyond storage—weaponizing spatial barriers, instant teleported projectiles, and zero-trace stealth."
+        },
+        {
+          "chapter_title": "CHAPTER 4 • THE UNTOUCHABLE APEX",
+          "beats": "Major bases realize crossing Zhang Yi means instant annihilation, cementing him as the deadliest powerhouse in the frozen world."
+        }
+      ]
+    }
+  ]
+}

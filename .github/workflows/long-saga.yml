@@ -1,0 +1,132 @@
+name: The Manhwa Vault — Long-Form Saga Movie
+
+on:
+  workflow_dispatch:
+    inputs:
+      saga_id:
+        description: "Arc / Chapter bundle from assets/long_sagas_catalog.json (blank = next un-published)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - global_freeze_arc1
+          - global_freeze_arc2
+          - global_freeze_arc3
+          - global_freeze_arc4
+        default: ""
+      privacy_status:
+        description: "YouTube upload privacy status"
+        required: false
+        type: choice
+        options:
+          - public
+          - unlisted
+          - private
+        default: unlisted
+      dry_run:
+        description: "Dry run (build 16:9 MP4 & 1280x720 thumbnail without uploading)"
+        required: false
+        type: boolean
+        default: false
+  # Optional weekly Sunday release (uncomment when ready for automatic weekly sagas):
+  # schedule:
+  #   - cron: "0 18 * * 0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: the-manhwa-vault-long-saga
+  cancel-in-progress: false
+
+jobs:
+  produce-long-saga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    steps:
+      - name: Remount /dev/shm to 2G for headless Chrome stability
+        run: sudo mount -o remount,size=2G /dev/shm
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Verify no secrets are tracked in git
+        run: python scripts/check_secrets.py
+
+      - name: Install FFmpeg, Xvfb, system fonts, and Google Chrome stable
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            xvfb \
+            fonts-liberation \
+            fonts-dejavu-core \
+            wget \
+            ca-certificates
+          wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+          sudo apt-get install -y /tmp/chrome.deb
+          rm -f /tmp/chrome.deb
+
+      - name: Install Python and Node dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          npm install
+
+      - name: Produce & Publish 16:9 Long-Form Saga
+        env:
+          WORKERS: "2"
+          LONG_RENDER_FPS: "24"
+          LONG_TTS_RATE: "+6%"
+          EXPECTED_CHANNEL_NAME: "The Manhwa Vault"
+          YOUTUBE_CATEGORY_ID: ${{ vars.YOUTUBE_CATEGORY_ID || '24' }}
+          SAGA_ID: ${{ github.event.inputs.saga_id || '' }}
+          PRIVACY_STATUS: ${{ github.event.inputs.privacy_status || 'unlisted' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS || 'gemini-3.8-flash,gemini-4-hydrogen,gemini-3.1-pro-preview,gemini-3.5-flash-lite,gemini-4-neon,gemini-4-carbon' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: xvfb-run -a python long_saga.py
+
+      - name: Upload long-form artifacts (dry-run or failure only)
+        if: failure() || github.event.inputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: manhwa-vault-long-saga-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 3
+          path: |
+            output/long_saga.mp4
+            output/long_thumbnail.jpg
+            data/long_script.json
+            data/long_lines.json
+
+      - name: Commit and push published_long.json if updated
+        if: success() && github.event.inputs.dry_run != 'true'
+        run: |
+          if git diff --quiet published_long.json; then
+            echo "No changes to published_long.json; skipping commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add published_long.json
+            git commit -m "chore: record published Long-Form Saga [skip ci]"
+            git pull --rebase --autostash
+            git push
+          fi

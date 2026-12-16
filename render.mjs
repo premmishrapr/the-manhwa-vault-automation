@@ -25,6 +25,9 @@ function parseArgs(argv) {
     manifest: DEFAULT_MANIFEST_PATH,
     outVideo: DEFAULT_OUT_VIDEO,
     outThumb: DEFAULT_OUT_THUMB,
+    compositor: COMPOSITOR_HTML,
+    width: 1080,
+    height: 1920,
     allowPlaceholder: false,
     workers: Math.max(1, Math.min(4, Number(process.env.WORKERS || 3) || 3)),
   };
@@ -36,6 +39,9 @@ function parseArgs(argv) {
     else if (t === "--manifest" && argv[i + 1]) opts.manifest = path.resolve(__dirname, argv[++i]);
     else if (t === "--out-video" && argv[i + 1]) opts.outVideo = path.resolve(__dirname, argv[++i]);
     else if (t === "--out-thumb" && argv[i + 1]) opts.outThumb = path.resolve(__dirname, argv[++i]);
+    else if (t === "--compositor" && argv[i + 1]) opts.compositor = path.resolve(__dirname, argv[++i]);
+    else if (t === "--width" && argv[i + 1]) opts.width = Math.max(640, Number(argv[++i]) || 1080);
+    else if (t === "--height" && argv[i + 1]) opts.height = Math.max(480, Number(argv[++i]) || 1920);
     else if (t === "--workers" && argv[i + 1]) opts.workers = Math.max(1, Math.min(4, Number(argv[++i]) || 3));
     else if (t === "--allow-placeholder") opts.allowPlaceholder = true;
   }
@@ -99,7 +105,7 @@ function dataUrlToBuffer(dataUrl) {
   return Buffer.from(dataUrl.slice(commaIdx + 1), "base64");
 }
 
-async function createWorkerPool(executablePath, workerCount, compositorConfig) {
+async function createWorkerPool(executablePath, workerCount, compositorConfig, opts) {
   const launchArgs = [
     "--no-sandbox",
     "--disable-setuid-sandbox",
@@ -107,21 +113,21 @@ async function createWorkerPool(executablePath, workerCount, compositorConfig) {
     "--disable-background-timer-throttling",
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
-    "--window-size=1080,1920",
+    `--window-size=${opts.width},${opts.height}`,
   ];
 
   const browsers = [];
   const pages = [];
   const workerErrors = [];
 
-  const compositorUrl = pathToFileURL(COMPOSITOR_HTML).href;
+  const compositorUrl = pathToFileURL(opts.compositor).href;
 
   for (let i = 0; i < workerCount; i++) {
     const browser = await puppeteer.launch({
       executablePath,
       headless: true,
       args: launchArgs,
-      defaultViewport: { width: 1080, height: 1920, deviceScaleFactor: 1 },
+      defaultViewport: { width: opts.width, height: opts.height, deviceScaleFactor: 1 },
     });
     browsers.push(browser);
 
@@ -181,7 +187,7 @@ async function runRender(opts) {
   if (!fs.existsSync(opts.script)) throw new Error(`Missing script.json: ${opts.script}`);
   if (!fs.existsSync(opts.lines)) throw new Error(`Missing lines.json: ${opts.lines}`);
   if (!fs.existsSync(opts.audio)) throw new Error(`Missing audio mix: ${opts.audio}`);
-  if (!fs.existsSync(COMPOSITOR_HTML)) throw new Error(`Missing compositor.html: ${COMPOSITOR_HTML}`);
+  if (!fs.existsSync(opts.compositor)) throw new Error(`Missing compositor HTML: ${opts.compositor}`);
 
   const scriptData = JSON.parse(fs.readFileSync(opts.script, "utf-8"));
   const linesData = JSON.parse(fs.readFileSync(opts.lines, "utf-8"));
@@ -236,7 +242,7 @@ async function runRender(opts) {
   const executablePath = findChromeExecutable();
   console.log(`[render.mjs] Using browser: ${executablePath} (workers=${opts.workers})`);
 
-  const pool = await createWorkerPool(executablePath, opts.workers, compositorConfig);
+  const pool = await createWorkerPool(executablePath, opts.workers, compositorConfig, opts);
 
   try {
     if (pool.workerErrors.length > 0) {

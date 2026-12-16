@@ -48,8 +48,8 @@ def clean_fragment(text: str, max_len: int = 120) -> str:
     return cleaned
 
 
-def build_shot_prompt(script_data: dict, shot: dict, idx: int) -> str:
-    """Compose a coherent 9:16 dark anime/manhwa prompt with consistent character visuals."""
+def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080, height: int = 1920) -> str:
+    """Compose a coherent dark anime/manhwa prompt with consistent character visuals."""
     series_name = clean_fragment(str(script_data.get("series_name") or "").split(":")[0], 45)
     preset = str(shot.get("preset") or "panelAction").strip()
     mood = PRESET_MOODS.get(preset, PRESET_MOODS["panelAction"])
@@ -79,7 +79,12 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int) -> str:
     visual_prompt = clean_fragment(shot.get("visual_prompt"), 160)
     headline = clean_fragment(shot.get("headline"), 45)
 
-    parts = [STYLE_PREFIX, mood]
+    style_prefix = (
+        STYLE_PREFIX.replace("vertical 9:16", "widescreen 16:9 horizontal cinematic framing")
+        if width > height
+        else STYLE_PREFIX
+    )
+    parts = [style_prefix, mood]
     if series_name:
         parts.append(series_name)
     if char_name and sec_name and preset == "characterClash":
@@ -135,16 +140,25 @@ def save_as_jpeg(raw_bytes: bytes, fmt: str, out_path: Path) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
-def render_fallback_anime_card_jpeg(out_path: Path, shot_idx: int, label: str, accent_hex: str = "#38BDF8") -> None:
+def render_fallback_anime_card_jpeg(
+    out_path: Path,
+    shot_idx: int,
+    label: str,
+    accent_hex: str = "#38BDF8",
+    width: int = 1080,
+    height: int = 1920,
+) -> None:
     """Generate a dramatic dark atmospheric fallback JPEG only if all remote image endpoints fail."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     r = int(accent_hex[1:3], 16) if len(accent_hex) == 7 and accent_hex.startswith("#") else 56
     g = int(accent_hex[3:5], 16) if len(accent_hex) == 7 and accent_hex.startswith("#") else 189
     b = int(accent_hex[5:7], 16) if len(accent_hex) == 7 and accent_hex.startswith("#") else 248
 
-    expr_r = f"clip(6+{r//7}*exp(-((X-540)*(X-540)+(Y-760)*(Y-760))/180000),0,255)"
-    expr_g = f"clip(10+{g//6}*exp(-((X-540)*(X-540)+(Y-760)*(Y-760))/180000),0,255)"
-    expr_b = f"clip(20+{b//5}*exp(-((X-540)*(X-540)+(Y-760)*(Y-760))/180000),0,255)"
+    cx = width // 2
+    cy = int(height * 0.42)
+    expr_r = f"clip(6+{r//7}*exp(-((X-{cx})*(X-{cx})+(Y-{cy})*(Y-{cy}))/180000),0,255)"
+    expr_g = f"clip(10+{g//6}*exp(-((X-{cx})*(X-{cx})+(Y-{cy})*(Y-{cy}))/180000),0,255)"
+    expr_b = f"clip(20+{b//5}*exp(-((X-{cx})*(X-{cx})+(Y-{cy})*(Y-{cy}))/180000),0,255)"
     proc = subprocess.run(
         [
             "ffmpeg",
@@ -154,7 +168,7 @@ def render_fallback_anime_card_jpeg(out_path: Path, shot_idx: int, label: str, a
             "-f",
             "lavfi",
             "-i",
-            f"nullsrc=s=1080x1920:d=0.04,geq=r='{expr_r}':g='{expr_g}':b='{expr_b}'",
+            f"nullsrc=s={width}x{height}:d=0.04,geq=r='{expr_r}':g='{expr_g}':b='{expr_b}'",
             "-frames:v",
             "1",
             "-q:v",
@@ -228,10 +242,12 @@ def fetch_pollinations_shot(
     rate_state: dict,
     timeout_sec: int = 75,
     *,
+    width: int = 1080,
+    height: int = 1920,
     saved_shots: list[Path] | None = None,
     recycle_index: int = 0,
 ) -> str:
-    """Download a 1080x1920 anime frame from Pollinations.ai (flux with turbo fallback)."""
+    """Download an anime frame from Pollinations.ai (flux with turbo fallback)."""
     encoded = urllib.parse.quote(prompt, safe="")
     models_and_retries = [
         ("flux", 3, timeout_sec),
@@ -252,7 +268,7 @@ def fetch_pollinations_shot(
             _wait_cooldown(rate_state, has_api_key)
             url = (
                 f"https://image.pollinations.ai/prompt/{encoded}"
-                f"?width=1080&height=1920&model={model}&nologo=true&seed={seed}"
+                f"?width={width}&height={height}&model={model}&nologo=true&seed={seed}"
             )
             req = urllib.request.Request(url, headers=headers)
             rate_state["next_ts"] = time.monotonic() + FREE_COOLDOWN_SEC
@@ -316,6 +332,8 @@ def generate_episode_shots(
     shots_dir: Path = DEFAULT_SHOTS_DIR,
     allow_fallback: bool = False,
     offline: bool = False,
+    width: int = 1080,
+    height: int = 1920,
 ) -> dict:
     """Generate shot_0.jpg..shot_{N-1}.jpg and update data/assets_manifest.json."""
     if not script_path.exists():
@@ -345,7 +363,7 @@ def generate_episode_shots(
     rate_state = {"next_ts": 0.0}
 
     for idx, shot in enumerate(shots):
-        prompt = build_shot_prompt(script_data, shot, idx)
+        prompt = build_shot_prompt(script_data, shot, idx, width=width, height=height)
         seed = seed_base + idx * 137 + 17
         out_path = shots_dir / f"shot_{idx}.jpg"
         char_key = str(shot.get("character_key") or script_data.get("lead_character_key") or "protagonist").strip()
@@ -353,7 +371,7 @@ def generate_episode_shots(
         print(f"[generate_anime_shots] Generating shot_{idx}.jpg (preset={shot.get('preset', 'panelAction')})...", flush=True)
         if offline:
             accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-            render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
+            render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
             model_used = "procedural-offline"
         else:
             try:
@@ -362,6 +380,8 @@ def generate_episode_shots(
                     seed,
                     out_path,
                     rate_state,
+                    width=width,
+                    height=height,
                     saved_shots=saved_shots,
                     recycle_index=recycle_index,
                 )
@@ -382,7 +402,7 @@ def generate_episode_shots(
                 elif allow_fallback:
                     print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
                     accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-                    render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
+                    render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
                     model_used = "procedural-fallback"
                 else:
                     raise
@@ -461,6 +481,8 @@ def main():
         action="store_true",
         help="Skip remote API calls and render procedural offline shots immediately",
     )
+    parser.add_argument("--width", type=int, default=1080)
+    parser.add_argument("--height", type=int, default=1920)
     args = parser.parse_args()
 
     generate_episode_shots(
@@ -469,6 +491,8 @@ def main():
         shots_dir=Path(args.out_dir),
         allow_fallback=bool(args.allow_fallback),
         offline=bool(args.offline),
+        width=max(512, args.width),
+        height=max(512, args.height),
     )
 
 

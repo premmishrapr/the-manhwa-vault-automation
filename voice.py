@@ -291,17 +291,19 @@ def build_atempo_chain(factor):
     return ",".join(filters) if filters else "anull"
 
 
-def choose_interline_gap(line_idx, total_lines, shot_preset):
+def choose_interline_gap(line_idx, total_lines, shot_preset, is_chapter_start=False, is_long_form=False):
     if line_idx >= total_lines - 1:
         return 0.0
-    # 0.36s dramatic dead-silence beat right before the Mid-Video Re-Hook
-    if total_lines >= 5 and line_idx == (total_lines // 2) - 1:
+    if is_chapter_start:
+        return 0.42
+    # 0.36s dramatic dead-silence beat right before the Mid-Video Re-Hook (Shorts)
+    if not is_long_form and total_lines >= 5 and line_idx == (total_lines // 2) - 1:
         return 0.36
     if line_idx == 0:
         return 0.045
     if shot_preset in ("characterClash", "cliffhangerPanel", "cosmicReveal"):
-        return 0.06
-    return 0.035
+        return 0.06 if not is_long_form else 0.14
+    return 0.035 if not is_long_form else 0.10
 
 
 def choose_bgm_style(script_data):
@@ -651,9 +653,10 @@ def master_broadcast_audio(
         if 0.7 < t < total_duration - 0.5
         and (rehook_start is None or abs(t - rehook_start) > 0.25)
     ]
-    if len(transition_times) > 6:
-        step = len(transition_times) / 6.0
-        transition_times = [transition_times[int(i * step)] for i in range(6)]
+    max_transitions = min(24, max(6, len(shot_starts) // 2)) if total_duration > 90 else 6
+    if len(transition_times) > max_transitions:
+        step = len(transition_times) / float(max_transitions)
+        transition_times = [transition_times[int(i * step)] for i in range(max_transitions)]
 
     for _ in transition_times:
         cmd.extend(["-i", str(whoosh_wav)])
@@ -733,6 +736,10 @@ async def build_voiceover_and_mix(
     voice=DEFAULT_VOICE,
     rate=DEFAULT_RATE,
     pitch=DEFAULT_PITCH,
+    min_duration=MIN_TOTAL_DURATION,
+    max_duration=MAX_TOTAL_DURATION,
+    no_speed_fit=False,
+    fps=DEFAULT_FPS,
 ):
     script_data = json.loads(Path(script_path).read_text(encoding="utf-8"))
     lines = script_data.get("lines") or []
@@ -740,12 +747,15 @@ async def build_voiceover_and_mix(
     if not lines:
         raise ValueError("script.json contains no lines")
 
+    is_long_form = bool(no_speed_fit or float(max_duration) > 90.0 or len(lines) > 14)
+
     with tempfile.TemporaryDirectory(prefix="manhwa_vault_voice_") as tmp:
         temp_dir = Path(tmp)
         raw_line_clips = []
         engines_used = set()
         total_words = sum(max(1, len(re.split(r"\s+", str(l).strip()))) for l in lines)
-        synthetic_word_dur = (TARGET_DURATION - 0.85) / max(1, total_words)
+        target_dur_ref = TARGET_DURATION if not is_long_form else max(180.0, total_words * 0.42)
+        synthetic_word_dur = (target_dur_ref - 0.85) / max(1, total_words)
 
         for idx, line_text in enumerate(lines):
             text = str(line_text).strip()
@@ -773,22 +783,25 @@ async def build_voiceover_and_mix(
 
         gaps = []
         for idx in range(len(raw_line_clips)):
-            preset = shots[idx].get("preset", "panelAction") if idx < len(shots) else "panelAction"
-            gaps.append(choose_interline_gap(idx, len(raw_line_clips), preset))
+            shot_obj = shots[idx] if idx < len(shots) and isinstance(shots[idx], dict) else {}
+            preset = shot_obj.get("preset", "panelAction")
+            is_chap = bool(shot_obj.get("chapter_title")) and idx > 0
+            gaps.append(choose_interline_gap(idx, len(raw_line_clips), preset, is_chapter_start=is_chap, is_long_form=is_long_form))
 
-        opener_pad = 0.03
-        tail_pad = 0.09
+        opener_pad = 0.03 if not is_long_form else 0.12
+        tail_pad = 0.09 if not is_long_form else 0.45
         speech_sum = sum(c["duration"] for c in raw_line_clips)
         gap_sum = sum(gaps)
         unscaled_total = opener_pad + speech_sum + gap_sum + tail_pad
 
         speed_factor = 1.0
-        if unscaled_total > MAX_TOTAL_DURATION:
-            avail_speech_and_gaps = MAX_TOTAL_DURATION - 0.35 - opener_pad - tail_pad
-            speed_factor = max(1.0, (speech_sum + gap_sum) / max(10.0, avail_speech_and_gaps))
-        elif unscaled_total < MIN_TOTAL_DURATION:
-            remaining_target = MIN_TOTAL_DURATION + 0.3 - opener_pad - tail_pad
-            speed_factor = max(0.88, (speech_sum + gap_sum) / max(10.0, remaining_target))
+        if not no_speed_fit:
+            if unscaled_total > max_duration:
+                avail_speech_and_gaps = max_duration - 0.35 - opener_pad - tail_pad
+                speed_factor = max(1.0, (speech_sum + gap_sum) / max(10.0, avail_speech_and_gaps))
+            elif unscaled_total < min_duration:
+                remaining_target = min_duration + 0.3 - opener_pad - tail_pad
+                speed_factor = max(0.88, (speech_sum + gap_sum) / max(10.0, remaining_target))
 
         timeline_lines = []
         cursor = opener_pad
@@ -882,10 +895,11 @@ async def build_voiceover_and_mix(
                 cursor += gap_sec
 
         projected_total = cursor + tail_pad
-        if projected_total > MAX_TOTAL_DURATION:
-            tail_pad = max(0.06, MAX_TOTAL_DURATION - cursor - 0.03)
-        elif projected_total < MIN_TOTAL_DURATION and (MIN_TOTAL_DURATION - cursor) <= 0.45:
-            tail_pad = max(0.08, MIN_TOTAL_DURATION - cursor)
+        if not no_speed_fit:
+            if projected_total > max_duration:
+                tail_pad = max(0.06, max_duration - cursor - 0.03)
+            elif projected_total < min_duration and (min_duration - cursor) <= 0.45:
+                tail_pad = max(0.08, min_duration - cursor)
 
         tail_wav = temp_dir / "tail_silence.wav"
         run_cmd(
@@ -928,11 +942,16 @@ async def build_voiceover_and_mix(
         )
 
         total_duration = probe_duration(voice_concat_wav)
-        total_duration = max(10.0, min(MAX_TOTAL_DURATION, total_duration))
+        if not no_speed_fit:
+            total_duration = max(10.0, min(max_duration, total_duration))
 
         shot_starts = [l["start"] for l in timeline_lines]
         cliffhanger_start = timeline_lines[-1]["start"]
-        rehook_start = timeline_lines[len(timeline_lines) // 2]["start"] if len(timeline_lines) >= 5 else None
+        rehook_start = (
+            timeline_lines[len(timeline_lines) // 2]["start"]
+            if (not is_long_form and len(timeline_lines) >= 5)
+            else None
+        )
 
         master_broadcast_audio(
             voice_concat_wav=voice_concat_wav,
@@ -951,7 +970,7 @@ async def build_voiceover_and_mix(
             "rate": rate,
             "pitch": pitch,
             "synthetic": bool(synthetic),
-            "fps": DEFAULT_FPS,
+            "fps": fps,
             "total_duration": round(final_audio_dur, 4),
             "lines": timeline_lines,
         }
@@ -970,6 +989,10 @@ def main():
     parser.add_argument("--voice", default=DEFAULT_VOICE)
     parser.add_argument("--rate", default=DEFAULT_RATE)
     parser.add_argument("--pitch", default=DEFAULT_PITCH)
+    parser.add_argument("--min-dur", type=float, default=MIN_TOTAL_DURATION)
+    parser.add_argument("--max-dur", type=float, default=MAX_TOTAL_DURATION)
+    parser.add_argument("--no-speed-fit", action="store_true")
+    parser.add_argument("--fps", type=int, default=DEFAULT_FPS)
     args = parser.parse_args()
 
     payload = asyncio.run(
@@ -981,6 +1004,10 @@ def main():
             voice=args.voice,
             rate=args.rate,
             pitch=args.pitch,
+            min_duration=args.min_dur,
+            max_duration=args.max_dur,
+            no_speed_fit=args.no_speed_fit,
+            fps=max(24, min(60, args.fps)),
         )
     )
     print(

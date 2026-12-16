@@ -18,13 +18,17 @@ Produces 9:16 vertical (`1080x1920`, `30 FPS`, `30–42s`) dark anime/manhwa lor
 | `voice.py` | `edge-tts` word-boundary synthesis, silence trimming, tight loop padding, FFmpeg broadcast voice mastering + multi-style dark anime/phonk BGM (`assets/bgm/` or built-in synth) + synced micro-SFX |
 | `scripts/generate_anime_shots.py` | Per-shot 9:16 dark manhwa/anime scene generation (`Pollinations.ai` Flux/Turbo with coherent character visual anchors + fallback recycling) |
 | `scripts/sync_analytics.py` | Syncs YouTube Shorts Views, Likes, Comments, and Engagement % into `published.json` and Google Sheets (`Performance` tab) |
+| `long_saga.py` | 16:9 (`1920x1080`, `24 FPS`) Long-Form Complete Arc/Chapter Movie orchestrator with automatic YouTube Chapters & `1280x720` thumbnail |
+| `long_compositor.html` | 16:9 widescreen anime documentary compositor (chapter slates, diagonal clash splits, cinematic subtitles, 1280x720 thumbnail) |
+| `assets/long_sagas_catalog.json` | Curated chapter/arc roadmap for *Global Freeze* Long-Form Saga Movies (`Arc 1`–`Arc 4`) |
 | `assets/character_registry.json` | Canonical character registry with aliases, theme accents, and visual consistency descriptors |
 | `assets/character_engine.mjs` | AniList / Jikan / local cache fallback asset resolver |
 | `compositor.html` | 9:16 HTML5 Canvas anime motion compositor (diagonal `characterClash` VS split-screens, 2s visual sub-cuts, safe-zone pop-in captions, animated hook stamps, manga SFX pops, progress bar, cover thumbnail renderer) |
-| `render.mjs` | Multi-worker headless Chromium pool (`WORKERS=2`) piping JPEG frames into FFmpeg (`libx264`, `yuv420p`, `30 FPS`) muxed with `audio/mix.m4a` |
+| `render.mjs` | Multi-worker headless Chromium pool (`WORKERS=2`) piping JPEG frames into FFmpeg (`libx264`, `yuv420p`) muxed with mastered AAC audio |
 | `scripts/get_youtube_token.py` | Local OAuth2 helper for generating `GOOGLE_REFRESH_TOKEN` with upload, playlist, and comment scopes |
 | `scripts/check_secrets.py` | Secret-leak guard run in CI to verify no credentials or private key files are tracked |
 | `.github/workflows/daily-shorts.yml` | US peak-hour GitHub Actions cron schedule (`schedule` + `workflow_dispatch`) |
+| `.github/workflows/long-saga.yml` | On-demand 16:9 Complete Arc/Chapter Movie workflow (`workflow_dispatch`) |
 | `.github/workflows/sync-analytics.yml` | Daily YouTube Shorts metrics sync workflow updating `published.json` & `Performance` Sheet tab |
 
 ---

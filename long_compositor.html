@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0" />
+  <title>The Manhwa Vault — 16:9 Long-Form Saga Engine</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #03050a;
+      font-family: Impact, "Arial Black", "Liberation Sans", "DejaVu Sans", sans-serif;
+    }
+    canvas { display: block; width: 1920px; height: 1080px; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const WIDTH = 1920;
+      const HEIGHT = 1080;
+      const FONT_DISPLAY = 'Impact, "Arial Black", "Liberation Sans", "DejaVu Sans", sans-serif';
+      const FONT_SANS = '"Arial Black", "Liberation Sans", "DejaVu Sans", Arial, sans-serif';
+
+      const ARC_PALETTES = {
+        doom_emerald: { bgDark: "#030A07", bgMid: "#081C15", primary: "#10B981", secondary: "#34D399", gold: "#FACC15" },
+        scarlet_chaos: { bgDark: "#0F0307", bgMid: "#2A0813", primary: "#EF4444", secondary: "#EC4899", gold: "#FACC15" },
+        gamma_horror: { bgDark: "#030B04", bgMid: "#0B2410", primary: "#22C55E", secondary: "#84CC16", gold: "#FACC15" },
+        cosmic_infinity: { bgDark: "#030712", bgMid: "#0B192F", primary: "#00D4FF", secondary: "#38BDF8", gold: "#FACC15" },
+        symbiote_abyss: { bgDark: "#04030A", bgMid: "#140B29", primary: "#8B5CF6", secondary: "#38BDF8", gold: "#FACC15" },
+        classic_marvel: { bgDark: "#040814", bgMid: "#0F1D3A", primary: "#00D4FF", secondary: "#3B82F6", gold: "#FACC15" }
+      };
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const PARTICLES = Array.from({ length: 48 }, (_, i) => ({
+        xSeed: ((i * 73) % 1000) / 1000,
+        ySeed: ((i * 137) % 1000) / 1000,
+        r: 1.6 + (i % 4) * 1.1,
+        speedY: 20 + (i % 5) * 12,
+        driftX: 18 + (i % 4) * 8,
+        phase: i * 0.65
+      }));
+
+      const state = {
+        initialized: false,
+        script: null,
+        lines: [],
+        shots: [],
+        totalDuration: 480.0,
+        fps: 24,
+        palette: ARC_PALETTES.cosmic_infinity,
+        coverImg: null,
+        shotImages: [],
+        characterImages: {}
+      };
+
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+      const easeInOutCubic = (t) => {
+        const u = clamp(t, 0, 1);
+        return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      };
+
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          if (!src) return resolve(null);
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error("Failed to decode image asset"));
+          img.src = src;
+        });
+      }
+
+      function drawImageCoverSafe(targetCtx, img, x, y, w, h, zoom, panX, panY, focusY) {
+        if (!img || !img.naturalWidth || !img.naturalHeight) return;
+        const iw = img.naturalWidth;
+        const ih = img.naturalHeight;
+        const srcH = Math.round(ih * 0.955);
+        const baseScale = Math.max(w / iw, h / srcH);
+        const scale = baseScale * Math.max(1.0, zoom || 1.0);
+        const drawW = iw * scale;
+        const drawH = srcH * scale;
+        const fy = focusY !== undefined ? focusY : 0.35;
+        const rawX = x + (w - drawW) * 0.5 + (panX || 0);
+        const rawY = y + (h - drawH) * fy + (panY || 0);
+        const drawX = clamp(rawX, x + w - drawW, x);
+        const drawY = clamp(rawY, y + h - drawH, y);
+        targetCtx.drawImage(img, 0, 0, iw, srcH, drawX, drawY, drawW, drawH);
+      }
+
+      function roundRectPath(c, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rad, y);
+        c.lineTo(x + w - rad, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + rad);
+        c.lineTo(x + w, y + h - rad);
+        c.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        c.lineTo(x + rad, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - rad);
+        c.lineTo(x, y + rad);
+        c.quadraticCurveTo(x, y, x + rad, y);
+        c.closePath();
+      }
+
+      function drawStrokeText(c, text, x, y, font, fillStyle, strokeStyle, lineWidth, align) {
+        c.save();
+        c.font = font;
+        c.textAlign = align || "center";
+        c.textBaseline = "middle";
+        c.lineJoin = "round";
+        c.miterLimit = 2;
+        c.shadowColor = "rgba(0, 0, 0, 0.88)";
+        c.shadowBlur = 14;
+        c.shadowOffsetY = 3;
+        c.strokeStyle = strokeStyle || "#000000";
+        c.lineWidth = lineWidth || 10;
+        c.strokeText(text, x, y);
+        c.shadowBlur = 0;
+        c.shadowOffsetY = 0;
+        c.fillStyle = fillStyle || "#FFFFFF";
+        c.fillText(text, x, y);
+        c.restore();
+      }
+
+      function wrapLines(c, text, maxWidth, font) {
+        c.save();
+        c.font = font;
+        const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+        const out = [];
+        let cur = "";
+        for (const w of words) {
+          const test = cur ? cur + " " + w : w;
+          if (c.measureText(test).width > maxWidth && cur) {
+            out.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur) out.push(cur);
+        c.restore();
+        return out;
+      }
+
+      function getCharacterImage(charKey, shotIdx) {
+        const imgs = state.characterImages[charKey];
+        if (!imgs || imgs.length === 0) return null;
+        return imgs[shotIdx % imgs.length];
+      }
+
+      function getShotImage(shot, shotIdx) {
+        if (state.shotImages[shotIdx]) return state.shotImages[shotIdx];
+        const charImg = getCharacterImage(shot?.character_key, shotIdx);
+        if (charImg) return charImg;
+        return state.shotImages[0] || state.coverImg || null;
+      }
+
+      function getSecondaryClashImage(shot, shotIdx, primaryImg) {
+        const secKey = shot?.secondary_character_key;
+        if (secKey && state.characterImages[secKey]?.length) {
+          const distinct = state.characterImages[secKey].find((im) => im && im !== primaryImg);
+          if (distinct) return distinct;
+        }
+        const total = state.shotImages.length;
+        for (let off = 1; off < total; off++) {
+          const cand = state.shotImages[(shotIdx + off) % total];
+          if (cand && cand !== primaryImg) return cand;
+        }
+        return null;
+      }
+
+      function computeShotCamera(shot, shotIdx, localTime, shotDur, timeSec) {
+        const prog = easeInOutCubic(clamp(localTime / Math.max(0.6, shotDur), 0, 1));
+        const breatheX = Math.cos(timeSec * 1.1 + shotIdx) * 6;
+        const breatheY = Math.sin(timeSec * 1.6 + shotIdx) * 4;
+
+        let zoom = 1.06 + prog * 0.11;
+        let panX = (shotIdx % 2 === 0 ? 1 : -1) * lerp(-26, 26, prog) + breatheX;
+        let panY = lerp(10, -14, prog) + breatheY;
+
+        if (shot.preset === "originFlashback") {
+          zoom = 1.17 - prog * 0.09;
+        } else if (shot.preset === "characterClash" || shot.preset === "cliffhangerPanel") {
+          zoom = 1.08 + prog * 0.13;
+        }
+
+        // Subtle mid-shot framing shift on long lines
+        if (shotDur > 4.2 && localTime >= shotDur * 0.5) {
+          const subLocal = localTime - shotDur * 0.5;
+          const subProg = easeInOutCubic(clamp(subLocal / Math.max(0.5, shotDur * 0.5), 0, 1));
+          zoom = 1.15 + subProg * 0.08;
+          panX = -panX * 0.85;
+        }
+
+        if (localTime < 0.18) {
+          zoom += (1 - easeOutCubic(localTime / 0.18)) * 0.035;
+        }
+
+        return { zoom, panX, panY };
+      }
+
+      function drawWideClashSplit(primaryImg, secondaryImg, cam, localTime) {
+        const pal = state.palette;
+        const slashTopX = WIDTH * 0.55;
+        const slashBotX = WIDTH * 0.43;
+        const slideIn = easeOutCubic(clamp(localTime / 0.24, 0, 1));
+        const slide = (1 - slideIn) * 120;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(slashTopX, 0);
+        ctx.lineTo(slashBotX, HEIGHT);
+        ctx.lineTo(0, HEIGHT);
+        ctx.closePath();
+        ctx.clip();
+        drawImageCoverSafe(ctx, primaryImg, 0, 0, slashTopX + 40, HEIGHT, cam.zoom + 0.04, cam.panX - slide, cam.panY, 0.28);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(slashTopX, 0);
+        ctx.lineTo(WIDTH, 0);
+        ctx.lineTo(WIDTH, HEIGHT);
+        ctx.lineTo(slashBotX, HEIGHT);
+        ctx.closePath();
+        ctx.clip();
+        drawImageCoverSafe(ctx, secondaryImg, slashBotX - 40, 0, WIDTH - slashBotX + 40, HEIGHT, cam.zoom + 0.06, -cam.panX + slide, -cam.panY * 0.7, 0.26);
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = "#02040A";
+        ctx.lineWidth = 22;
+        ctx.beginPath();
+        ctx.moveTo(slashTopX, -10);
+        ctx.lineTo(slashBotX, HEIGHT + 10);
+        ctx.stroke();
+
+        ctx.shadowColor = pal.primary;
+        ctx.shadowBlur = 24;
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(slashTopX, -10);
+        ctx.lineTo(slashBotX, HEIGHT + 10);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(slashTopX, -10);
+        ctx.lineTo(slashBotX, HEIGHT + 10);
+        ctx.stroke();
+
+        if (localTime < 1.35) {
+          const alpha = localTime > 1.0 ? 1 - clamp((localTime - 1.0) / 0.35, 0, 1) : 1;
+          ctx.globalAlpha = alpha;
+          ctx.translate((slashTopX + slashBotX) * 0.5, HEIGHT * 0.48);
+          ctx.rotate(-0.07);
+          roundRectPath(ctx, -56, -40, 112, 80, 14);
+          ctx.fillStyle = "rgba(5, 8, 18, 0.94)";
+          ctx.fill();
+          ctx.lineWidth = 4.5;
+          ctx.strokeStyle = pal.gold;
+          ctx.stroke();
+          drawStrokeText(ctx, "VS", 0, 2, `900 46px ${FONT_DISPLAY}`, pal.gold, "#000000", 9, "center");
+        }
+        ctx.restore();
+      }
+
+      function drawWideAtmosphere(timeSec, shotIdx) {
+        const pal = state.palette;
+        const theme = state.script?.arc_theme || "cosmic_infinity";
+        ctx.save();
+
+        for (let i = 0; i < PARTICLES.length; i++) {
+          const p = PARTICLES[i];
+          const isEmber = theme === "scarlet_chaos";
+          const yDir = isEmber ? -1 : 1;
+          const x = p.xSeed * WIDTH + Math.sin(timeSec * 1.2 + p.phase) * p.driftX;
+          const rawY = p.ySeed * HEIGHT + yDir * timeSec * p.speedY;
+          const y = ((rawY % (HEIGHT + 40)) + (HEIGHT + 40)) % (HEIGHT + 40) - 20;
+          ctx.fillStyle = isEmber ? (i % 3 === 0 ? pal.gold : pal.primary) : (i % 5 === 0 ? pal.gold : "#E2F1FF");
+          ctx.globalAlpha = 0.14 + (i % 3) * 0.07;
+          ctx.beginPath();
+          ctx.arc(x, y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.globalAlpha = 1.0;
+        const vig = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.45, WIDTH * 0.24, WIDTH * 0.5, HEIGHT * 0.5, WIDTH * 0.65);
+        vig.addColorStop(0, "rgba(0,0,0,0)");
+        vig.addColorStop(1, "rgba(2,4,10,0.58)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        // Subtle cinematic letterbox & bottom subtitle contrast wash
+        const topWash = ctx.createLinearGradient(0, 0, 0, 120);
+        topWash.addColorStop(0, "rgba(2,4,10,0.72)");
+        topWash.addColorStop(1, "rgba(2,4,10,0)");
+        ctx.fillStyle = topWash;
+        ctx.fillRect(0, 0, WIDTH, 120);
+
+        const botWash = ctx.createLinearGradient(0, 740, 0, HEIGHT);
+        botWash.addColorStop(0, "rgba(2,4,10,0)");
+        botWash.addColorStop(0.55, "rgba(2,4,10,0.65)");
+        botWash.addColorStop(1, "rgba(2,4,10,0.92)");
+        ctx.fillStyle = botWash;
+        ctx.fillRect(0, 740, WIDTH, HEIGHT - 740);
+
+        ctx.restore();
+      }
+
+      function drawWideHudAndChapterCard(shot, shotIdx, localTime, timeSec) {
+        const pal = state.palette;
+        const script = state.script || {};
+        const prog = clamp(timeSec / Math.max(1, state.totalDuration), 0, 1);
+
+        // Top progress bar
+        ctx.save();
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        ctx.fillRect(0, 0, WIDTH, 5);
+        const g = ctx.createLinearGradient(0, 0, WIDTH, 0);
+        g.addColorStop(0, pal.primary);
+        g.addColorStop(1, pal.gold);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, WIDTH * prog, 5);
+
+        // Top-left discreet channel & saga badge
+        const seriesBase = String(script.series_name || "THE MANHWA VAULT").split(":")[0].trim().toUpperCase();
+        const chRange = String(script.chapter_range || "FULL SAGA").toUpperCase();
+        const topLeft = `${seriesBase.slice(0, 28)}  •  ${chRange}`;
+        ctx.font = `900 20px ${FONT_SANS}`;
+        const tlW = Math.min(720, ctx.measureText(topLeft).width + 34);
+        roundRectPath(ctx, 42, 32, tlW, 40, 20);
+        ctx.fillStyle = "rgba(4, 7, 16, 0.78)";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = pal.primary;
+        ctx.stroke();
+        ctx.fillStyle = "#F8FAFC";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(topLeft, 59, 53);
+
+        // Top-right active chapter pill
+        const activeChap = String(shot?.active_chapter_label || shot?.caption_box || "").toUpperCase();
+        if (activeChap) {
+          const trW = Math.min(620, ctx.measureText(activeChap).width + 34);
+          roundRectPath(ctx, WIDTH - 42 - trW, 32, trW, 40, 20);
+          ctx.fillStyle = "rgba(4, 7, 16, 0.78)";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = pal.secondary;
+          ctx.stroke();
+          ctx.fillStyle = pal.secondary;
+          ctx.textAlign = "right";
+          ctx.fillText(activeChap, WIDTH - 59, 53);
+        }
+
+        // Animated Chapter Title Slate (first 2.2s of any chapter opener shot)
+        const chapTitle = String(shot?.chapter_title || "").trim().toUpperCase();
+        if (chapTitle && localTime < 2.25) {
+          const enter = easeOutCubic(clamp(localTime / 0.25, 0, 1));
+          const exit = localTime > 1.85 ? 1 - clamp((localTime - 1.85) / 0.4, 0, 1) : 1;
+          ctx.globalAlpha = exit;
+          const cardX = lerp(-560, 56, enter);
+          const cardY = 128;
+          ctx.font = `900 32px ${FONT_DISPLAY}`;
+          const cw = Math.min(820, Math.max(380, ctx.measureText(chapTitle).width + 64));
+          roundRectPath(ctx, cardX, cardY, cw, 76, 12);
+          ctx.fillStyle = "rgba(6, 11, 24, 0.90)";
+          ctx.fill();
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = pal.gold;
+          ctx.stroke();
+          drawStrokeText(ctx, chapTitle, cardX + 28, cardY + 39, `900 32px ${FONT_DISPLAY}`, pal.gold, "#000000", 8, "left");
+        }
+
+        // Manga SFX Pop
+        const sfx = String(shot?.sfx_word || "").trim().toUpperCase();
+        if (sfx && localTime >= 0.05 && localTime < 0.85) {
+          const pop = lerp(0.55, 1.05, easeOutCubic(clamp((localTime - 0.05) / 0.16, 0, 1)));
+          const alpha = localTime > 0.55 ? 1 - clamp((localTime - 0.55) / 0.3, 0, 1) : 1;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(WIDTH - 240, 185);
+          ctx.rotate(-0.12);
+          ctx.scale(pop, pop);
+          drawStrokeText(ctx, sfx, 0, 0, `900 66px ${FONT_DISPLAY}`, pal.gold, "#000000", 12, "center");
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function drawCinematicCaptions(activeLine, timeSec) {
+        if (!activeLine) return;
+        const pal = state.palette;
+        const words = Array.isArray(activeLine.words) && activeLine.words.length > 0
+          ? activeLine.words
+          : String(activeLine.text || "").split(/\s+/).filter(Boolean).map((w, idx, arr) => {
+              const span = Math.max(0.5, activeLine.end - activeLine.start);
+              const d = span / arr.length;
+              return { word: w, start: activeLine.start + idx * d, end: activeLine.start + (idx + 1) * d };
+            });
+        if (!words.length) return;
+
+        let activeWordIdx = words.findIndex((w) => timeSec >= w.start && timeSec <= w.end);
+        if (activeWordIdx === -1) {
+          activeWordIdx = timeSec < words[0].start ? 0 : words.length - 1;
+          for (let i = words.length - 1; i >= 0; i--) {
+            if (timeSec >= words[i].start) { activeWordIdx = i; break; }
+          }
+        }
+
+        // Show 7 words at a time in clean widescreen movie subtitle bar
+        const chunkSize = 7;
+        const chunkIdx = Math.floor(activeWordIdx / chunkSize);
+        const chunk = words.slice(chunkIdx * chunkSize, (chunkIdx + 1) * chunkSize);
+        const localActive = activeWordIdx - chunkIdx * chunkSize;
+
+        const font = `900 44px ${FONT_SANS}`;
+        ctx.save();
+        ctx.font = font;
+        const gap = 16;
+        const items = chunk.map((w, i) => {
+          const text = String(w.word || "").toUpperCase();
+          return { text, w: ctx.measureText(text).width, isAct: i === localActive };
+        });
+        const totalW = items.reduce((acc, it) => acc + it.w, 0) + Math.max(0, items.length - 1) * gap;
+        const boxPadX = 34;
+        const boxW = Math.min(1680, totalW + boxPadX * 2);
+        const boxH = 74;
+        const boxY = 950;
+
+        roundRectPath(ctx, (WIDTH - boxW) / 2, boxY, boxW, boxH, 16);
+        ctx.fillStyle = "rgba(4, 7, 16, 0.78)";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.stroke();
+
+        let cursorX = WIDTH / 2 - totalW / 2;
+        for (const it of items) {
+          const cx = cursorX + it.w / 2;
+          const color = it.isAct ? pal.gold : "#F8FAFC";
+          drawStrokeText(ctx, it.text, cx, boxY + boxH / 2 + 2, font, color, "#000000", 8, "center");
+          cursorX += it.w + gap;
+        }
+        ctx.restore();
+      }
+
+      function findActiveLineAndShot(timeSec) {
+        const lines = state.lines;
+        const shots = state.shots;
+        if (!lines.length) return { lineIdx: 0, line: null, shot: shots[0] || {} };
+        let idx = lines.findIndex((l) => timeSec >= l.start && timeSec <= l.end);
+        if (idx === -1) {
+          if (timeSec < lines[0].start) idx = 0;
+          else {
+            idx = lines.length - 1;
+            for (let i = 0; i < lines.length; i++) {
+              if (timeSec >= lines[i].start) idx = i;
+            }
+          }
+        }
+        const shotIdx = Math.min(idx, Math.max(0, shots.length - 1));
+        return { lineIdx: idx, line: lines[idx], shot: shots[shotIdx] || {} };
+      }
+
+      window.initCompositor = async function (config) {
+        if (!config || !config.script || !config.lines) {
+          throw new Error("initCompositor requires config.script and config.lines");
+        }
+        state.script = config.script;
+        state.lines = config.lines.lines || [];
+        state.shots = config.script.shots || [];
+        state.totalDuration = Number(config.lines.total_duration || 480.0);
+        state.fps = Number(config.lines.fps || 24);
+        state.palette = ARC_PALETTES[config.script.arc_theme || "cosmic_infinity"] || ARC_PALETTES.cosmic_infinity;
+
+        const imagesCfg = config.images || {};
+        state.coverImg = imagesCfg.cover ? await loadImage(imagesCfg.cover) : null;
+        state.shotImages = Array.isArray(imagesCfg.shot_scenes)
+          ? await Promise.all(imagesCfg.shot_scenes.map((u) => (u ? loadImage(u) : Promise.resolve(null))))
+          : [];
+
+        state.characterImages = {};
+        for (const [charKey, dataUrls] of Object.entries(imagesCfg.characters || {})) {
+          const arr = Array.isArray(dataUrls) ? dataUrls : [dataUrls];
+          const loaded = await Promise.all(arr.map((u) => loadImage(u)));
+          state.characterImages[charKey] = loaded.filter(Boolean);
+        }
+
+        state.initialized = true;
+        return { ok: true, shotsLoaded: state.shotImages.filter(Boolean).length, totalDuration: state.totalDuration };
+      };
+
+      window.renderFrameToJpeg = function (timeSec, quality) {
+        if (!state.initialized) throw new Error("Compositor not initialized");
+        const t = clamp(Number(timeSec) || 0, 0, state.totalDuration);
+        const { lineIdx, line, shot } = findActiveLineAndShot(t);
+
+        const shotStart = line ? line.start : 0;
+        const shotEnd = line ? line.end : state.totalDuration;
+        const shotDur = Math.max(0.6, shotEnd - shotStart);
+        const localTime = Math.max(0, t - shotStart);
+
+        const pal = state.palette;
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+        bgGrad.addColorStop(0, pal.bgDark);
+        bgGrad.addColorStop(0.5, pal.bgMid);
+        bgGrad.addColorStop(1, pal.bgDark);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        const currImg = getShotImage(shot, lineIdx);
+        const cam = computeShotCamera(shot, lineIdx, localTime, shotDur, t);
+        const secImg = shot.preset === "characterClash" ? getSecondaryClashImage(shot, lineIdx, currImg) : null;
+
+        if (currImg && secImg && secImg !== currImg) {
+          drawWideClashSplit(currImg, secImg, cam, localTime);
+        } else if (currImg) {
+          drawImageCoverSafe(ctx, currImg, 0, 0, WIDTH, HEIGHT, cam.zoom, cam.panX, cam.panY, 0.30);
+        }
+
+        drawWideAtmosphere(t, lineIdx);
+        if (localTime < 0.14) {
+          ctx.save();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.globalAlpha = Math.pow(1 - localTime / 0.14, 2) * 0.24;
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.restore();
+        }
+        drawWideHudAndChapterCard(shot, lineIdx, localTime, t);
+        drawCinematicCaptions(line, t);
+
+        return canvas.toDataURL("image/jpeg", quality || 0.90);
+      };
+
+      window.renderCoverToJpeg = function (quality) {
+        if (!state.initialized) throw new Error("Compositor not initialized");
+        const tw = 1280;
+        const th = 720;
+        const thumbCanvas = document.createElement("canvas");
+        thumbCanvas.width = tw;
+        thumbCanvas.height = th;
+        const tc = thumbCanvas.getContext("2d", { alpha: false });
+        const pal = state.palette;
+        const script = state.script || {};
+
+        const hero = state.shotImages[0] || state.coverImg || getCharacterImage(script.lead_character_key, 0);
+        const g = tc.createLinearGradient(0, 0, tw, th);
+        g.addColorStop(0, pal.bgDark);
+        g.addColorStop(1, pal.bgMid);
+        tc.fillStyle = g;
+        tc.fillRect(0, 0, tw, th);
+
+        if (hero) {
+          drawImageCoverSafe(tc, hero, 0, 0, tw, th, 1.06, 110, 0, 0.26);
+        }
+
+        // Left-side dark gradient scrim for high-contrast 3-word hook text
+        const scrim = tc.createLinearGradient(0, 0, tw * 0.72, 0);
+        scrim.addColorStop(0, "rgba(3, 6, 14, 0.94)");
+        scrim.addColorStop(0.6, "rgba(3, 6, 14, 0.72)");
+        scrim.addColorStop(1, "rgba(3, 6, 14, 0.05)");
+        tc.fillStyle = scrim;
+        tc.fillRect(0, 0, tw, th);
+
+        const badge = String(script.redacted_stamp || "FULL SAGA MOVIE").toUpperCase();
+        tc.font = `900 28px ${FONT_SANS}`;
+        const bw = Math.min(520, tc.measureText(badge).width + 44);
+        roundRectPath(tc, 64, 62, bw, 54, 10);
+        tc.fillStyle = "#B91C1C";
+        tc.fill();
+        tc.lineWidth = 3.5;
+        tc.strokeStyle = pal.gold;
+        tc.stroke();
+        drawStrokeText(tc, badge, 64 + bw / 2, 90, `900 28px ${FONT_SANS}`, "#FFFFFF", "#000000", 6, "center");
+
+        const hook = String(script.thumbnail_hook || "HE FROZE THEM ALL").toUpperCase();
+        const hookLines = wrapLines(tc, hook, 640, `900 96px ${FONT_DISPLAY}`).slice(0, 3);
+        const startY = 250;
+        const stepY = 108;
+        for (let i = 0; i < hookLines.length; i++) {
+          const fill = i === hookLines.length - 1 ? pal.gold : "#FFFFFF";
+          drawStrokeText(tc, hookLines[i], 64, startY + i * stepY, `900 96px ${FONT_DISPLAY}`, fill, "#000000", 16, "left");
+        }
+
+        const sub = `${String(script.series_name || "GLOBAL FREEZE").split(":")[0].toUpperCase()}  •  ${String(script.chapter_range || "FULL ARC").toUpperCase()}`;
+        drawStrokeText(tc, sub, 64, 635, `900 30px ${FONT_SANS}`, pal.secondary, "#000000", 8, "left");
+
+        return thumbCanvas.toDataURL("image/jpeg", quality || 0.94);
+      };
+    })();
+  </script>
+</body>
+</html>

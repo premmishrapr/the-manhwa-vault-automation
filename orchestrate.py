@@ -137,10 +137,25 @@ def find_series_continuity(series_name, current_part_num=1):
     return playlist_id, best_prev_url
 
 
-def get_top_performing_hooks(limit=3):
-    """Return top-viewed topics from published.json so Gemini mimics proven viral hooks."""
+def get_top_performing_hooks(series_name="", limit=3):
+    """Return top-viewed Manhwa topics from published.json so Gemini mimics proven viral hooks."""
     records = load_published_records()
-    ranked = [r for r in records if int(r.get("views") or 0) > 0]
+    target = normalize_token(series_name)
+    same_series = [
+        r for r in records
+        if int(r.get("views") or 0) > 0
+        and target
+        and normalize_token(r.get("series_name", "")) == target
+    ]
+    if same_series:
+        ranked = same_series
+    else:
+        ranked = [
+            r for r in records
+            if int(r.get("views") or 0) > 0
+            and "books of doom" not in str(r.get("series_name", "")).lower()
+            and "doctor doom" not in str(r.get("series_name", "")).lower()
+        ]
     if not ranked:
         return []
     ranked.sort(key=lambda r: int(r.get("views") or 0), reverse=True)
@@ -481,7 +496,7 @@ def build_gemini_prompt(row, allowed_keys, character_metadata, part_num, total_p
         )
     )
 
-    top_hooks = get_top_performing_hooks(limit=3)
+    top_hooks = get_top_performing_hooks(series_name=row.get("Series Name", ""), limit=3)
     winning_block = ""
     if top_hooks:
         bullets = "\n".join(

@@ -24,6 +24,38 @@
       "visual_anchor": "desperate frostbitten crowd in tattered winter parkas wielding crowbars in howling blizzard snow, harsh red emergency glow",
       "aliases": ["Betraying Neighbors", "Ice Age Neighbors"]
     },
+    "zhou_keer": {
+      "display_name": "Doctor Zhou Ke'er",
+      "fandom_page": "Zhou_Keer",
+      "base_character_key": "zhou_keer",
+      "accent_color": "#38BDF8",
+      "visual_anchor": "intelligent dark-haired female doctor in white lab coat under heavy winter jacket, worried determined eyes, cold blue emergency lighting",
+      "aliases": ["Zhou Ke'er", "Zhou Keer", "Dr. Zhou", "Doctor Zhou"]
+    },
+    "chen_zhenghao": {
+      "display_name": "Chen Zhenghao",
+      "fandom_page": "Chen_Zhenghao",
+      "base_character_key": "chen_zhenghao",
+      "accent_color": "#EF4444",
+      "visual_anchor": "burly scarred neighborhood thug in thick torn winter parka gripping a steel crowbar, snarling greedy expression, harsh red snow glare",
+      "aliases": ["Neighbor Leader", "Chen"]
+    },
+    "sun_zhichao": {
+      "display_name": "Sun Zhichao",
+      "fandom_page": "Sun_Zhichao",
+      "base_character_key": "sun_zhichao",
+      "accent_color": "#F59E0B",
+      "visual_anchor": "scheming young man in fur-trimmed winter coat with cold calculating smirk, dim stairwell shadows, tense winter atmosphere",
+      "aliases": ["Sun", "Zhichao"]
+    },
+    "fang_yuqing": {
+      "display_name": "Fang Yuqing",
+      "fandom_page": "Fang_Yuqing",
+      "base_character_key": "fang_yuqing",
+      "accent_color": "#EC4899",
+      "visual_anchor": "manipulative stylish woman in trendy winter coat with false innocent gaze masking icy cruelty, dramatic shadows",
+      "aliases": ["Yuqing", "Scheming Girl"]
+    },
     "sung_jinwoo": {
       "display_name": "Sung Jinwoo",
       "fandom_page": "Sung_Jin-Woo",
