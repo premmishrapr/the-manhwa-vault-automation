@@ -28,7 +28,7 @@ Produces 9:16 vertical (`1080x1920`, `30 FPS`, `30–42s`) dark anime/manhwa lor
 | `scripts/get_youtube_token.py` | Local OAuth2 helper for generating `GOOGLE_REFRESH_TOKEN` with upload, playlist, and comment scopes |
 | `scripts/check_secrets.py` | Secret-leak guard run in CI to verify no credentials or private key files are tracked |
 | `.github/workflows/daily-shorts.yml` | US peak-hour GitHub Actions cron schedule (`schedule` + `workflow_dispatch`) |
-| `.github/workflows/long-saga.yml` | On-demand 16:9 Complete Arc/Chapter Movie workflow (`workflow_dispatch`) |
+| `.github/workflows/long-saga.yml` | Weekly Sunday `2:00 PM EST` & on-demand 16:9 Complete Arc/Chapter Movie workflow |
 | `.github/workflows/sync-analytics.yml` | Daily YouTube Shorts metrics sync workflow updating `published.json` & `Performance` Sheet tab |
 
 ---

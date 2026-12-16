@@ -1,6 +1,8 @@
 name: The Manhwa Vault — Long-Form Saga Movie
 
 on:
+  schedule:
+    - cron: "30 18 * * 0" # Sunday 1:30 PM EST (finishes & publishes ~2:00 PM EST / 12:30 AM IST)
   workflow_dispatch:
     inputs:
       saga_id:
@@ -28,9 +30,6 @@ on:
         required: false
         type: boolean
         default: false
-  # Optional weekly Sunday release (uncomment when ready for automatic weekly sagas):
-  # schedule:
-  #   - cron: "0 18 * * 0"
 
 permissions:
   contents: write
@@ -94,7 +93,7 @@ jobs:
           EXPECTED_CHANNEL_NAME: "The Manhwa Vault"
           YOUTUBE_CATEGORY_ID: ${{ vars.YOUTUBE_CATEGORY_ID || '24' }}
           SAGA_ID: ${{ github.event.inputs.saga_id || '' }}
-          PRIVACY_STATUS: ${{ github.event.inputs.privacy_status || 'unlisted' }}
+          PRIVACY_STATUS: ${{ github.event.inputs.privacy_status || (github.event_name == 'schedule' && 'public' || 'unlisted') }}
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS || 'gemini-3.8-flash,gemini-4-hydrogen,gemini-3.1-pro-preview,gemini-3.5-flash-lite,gemini-4-neon,gemini-4-carbon' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

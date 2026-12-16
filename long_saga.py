@@ -59,7 +59,7 @@ def save_published_long(record):
     PUBLISHED_LONG_PATH.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
 
 
-def select_saga(catalog, requested_saga_id=""):
+def select_saga(catalog, requested_saga_id="", allow_repeat=False):
     sagas = catalog.get("sagas") or []
     if not sagas:
         raise ValueError("No sagas found in assets/long_sagas_catalog.json")
@@ -75,7 +75,9 @@ def select_saga(catalog, requested_saga_id=""):
     for s in sagas:
         if s.get("saga_id") not in published_ids:
             return s
-    return sagas[0]
+    if allow_repeat:
+        return sagas[0]
+    return None
 
 
 def format_timestamp(seconds):
@@ -488,7 +490,10 @@ def main():
     privacy_status = os.environ.get("PRIVACY_STATUS", "public").strip().lower() or "public"
 
     catalog = load_sagas_catalog()
-    saga = select_saga(catalog, args.saga_id)
+    saga = select_saga(catalog, args.saga_id, allow_repeat=dry_run)
+    if not saga:
+        print("[long_saga] All sagas in long_sagas_catalog.json are already published. Exiting cleanly.")
+        return
     print(f"[long_saga] Selected saga: {saga['saga_id']} — {saga['arc_label']} ({saga['chapter_range']})")
 
     registry = load_character_registry()
