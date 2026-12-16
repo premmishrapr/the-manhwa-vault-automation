@@ -28,14 +28,31 @@ tmp/
 # Keep placeholder and committed character art
 !assets/
 !assets/characters/
-!assets/characters/*
+!assets/characters/.gitkeep
+assets/characters/*.png
+assets/characters/*.jpg
+assets/characters/*.jpeg
+assets/characters/*.webp
 !assets/character_registry.json
 !assets/character_engine.mjs
+
+# Local skills, staging scratch & OS files
+skills/
+night_file_stage/
+scripts/sync_night_file.py
+.DS_Store
+Thumbs.db
 
 # Secrets & credentials
 .env
 .env.*
-client_secret*.json
-service_account*.json
-credentials*.json
-token*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*client_secret*.json
+*service_account*.json
+*credentials*.json
+*token*.json
+rare-ridge-*.json
+earth-616-automation-*.json

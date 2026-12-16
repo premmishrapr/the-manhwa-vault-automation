@@ -5,6 +5,7 @@
       "fandom_page": "Victor_von_Doom_(Earth-616)",
       "base_character_key": "doctor_doom",
       "accent_color": "#10B981",
+      "visual_anchor": "armored Latverian monarch wearing a scarred steel iron mask, emerald green hooded cloak, crackling arcane green energy",
       "aliases": ["Dr. Doom", "Victor Von Doom", "Doom", "Emperor Doom"]
     },
     "zhang_yi": {
@@ -12,6 +13,7 @@
       "fandom_page": "Zhang_Yi",
       "base_character_key": "zhang_yi",
       "accent_color": "#38BDF8",
+      "visual_anchor": "sharp-eyed young dark-haired manhwa survivor in sleek black insulated tactical coat, icy cyan rim light, cold ruthless expression",
       "aliases": ["Global Freeze Protagonist", "Bunker Survivor"]
     },
     "greedy_neighbors": {
@@ -19,6 +21,7 @@
       "fandom_page": "",
       "base_character_key": "greedy_neighbors",
       "accent_color": "#EF4444",
+      "visual_anchor": "desperate frostbitten crowd in tattered winter parkas wielding crowbars in howling blizzard snow, harsh red emergency glow",
       "aliases": ["Betraying Neighbors", "Ice Age Neighbors"]
     },
     "sung_jinwoo": {
@@ -26,6 +29,7 @@
       "fandom_page": "Sung_Jin-Woo",
       "base_character_key": "sung_jinwoo",
       "accent_color": "#8B5CF6",
+      "visual_anchor": "tall dark-haired Korean hunter in black trench coat, glowing violet shadow monarch eyes, swirling purple-black shadow aura",
       "aliases": ["Jinwoo", "Shadow Monarch"]
     },
     "kim_dokja": {
@@ -33,7 +37,24 @@
       "fandom_page": "Kim_Dokja",
       "base_character_key": "kim_dokja",
       "accent_color": "#10B981",
+      "visual_anchor": "slender black-haired Korean reader in crisp white trench coat over dark suit, glowing starlight constellation aura",
       "aliases": ["Dokja", "Demon King of Salvation"]
+    },
+    "satoru_gojo": {
+      "display_name": "Satoru Gojo",
+      "fandom_page": "Satoru_Gojo",
+      "base_character_key": "satoru_gojo",
+      "accent_color": "#38BDF8",
+      "visual_anchor": "white-haired sorcerer in dark high-collar uniform with black blindfold lifted to reveal glowing neon-blue Six Eyes",
+      "aliases": ["Gojo", "Gojo Satoru"]
+    },
+    "ryomen_sukuna": {
+      "display_name": "Ryomen Sukuna",
+      "fandom_page": "Ryomen_Sukuna",
+      "base_character_key": "ryomen_sukuna",
+      "accent_color": "#EF4444",
+      "visual_anchor": "muscular cursed king with spiky pink-black hair, dark facial tattoos, sinister crimson eyes, crimson domain aura",
+      "aliases": ["Sukuna", "King of Curses"]
     }
   }
 }

@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_VOICE = os.environ.get("TTS_VOICE", "en-US-AndrewNeural")
-DEFAULT_RATE = os.environ.get("TTS_RATE", "+6%")
-DEFAULT_PITCH = os.environ.get("TTS_PITCH", "-4Hz")
-DEFAULT_FPS = max(24, min(60, int(os.environ.get("RENDER_FPS", "60") or "60")))
+DEFAULT_RATE = os.environ.get("TTS_RATE", "+10%")
+DEFAULT_PITCH = os.environ.get("TTS_PITCH", "-3Hz")
+DEFAULT_FPS = max(24, min(60, int(os.environ.get("RENDER_FPS", "30") or "30")))
 
 BACKUP_EDGE_VOICES = [
     "en-US-GuyNeural",
@@ -19,9 +19,9 @@ BACKUP_EDGE_VOICES = [
     "en-GB-RyanNeural",
 ]
 
-MIN_TOTAL_DURATION = 34.0
-MAX_TOTAL_DURATION = 43.0
-TARGET_DURATION = 38.5
+MIN_TOTAL_DURATION = 29.0
+MAX_TOTAL_DURATION = 42.0
+TARGET_DURATION = 35.0
 SAMPLE_RATE = 48000
 
 
@@ -494,8 +494,8 @@ def master_broadcast_audio(
 
     filter_parts = [
         f"anullsrc=r={SAMPLE_RATE}:cl=stereo:d={total_duration:.4f}[silence]",
-        "[2:a]adelay=150|150,volume=0.48[hook]",
-        f"[3:a]adelay={int(round(riser_start * 1000))}|{int(round(riser_start * 1000))},volume=0.38[riser]",
+        "[2:a]adelay=20|20,volume=0.55[hook]",
+        f"[3:a]adelay={int(round(riser_start * 1000))}|{int(round(riser_start * 1000))},volume=0.40[riser]",
     ]
     sfx_labels = ["[silence]", "[hook]", "[riser]"]
 
@@ -574,7 +574,7 @@ async def build_voiceover_and_mix(
     if not lines:
         raise ValueError("script.json contains no lines")
 
-    with tempfile.TemporaryDirectory(prefix="e616_voice_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="manhwa_vault_voice_") as tmp:
         temp_dir = Path(tmp)
         raw_line_clips = []
         engines_used = set()
@@ -610,24 +610,19 @@ async def build_voiceover_and_mix(
             preset = shots[idx].get("preset", "panelAction") if idx < len(shots) else "panelAction"
             gaps.append(choose_interline_gap(idx, len(raw_line_clips), preset))
 
-        opener_pad = 0.14
-        tail_pad = 0.35
+        opener_pad = 0.03
+        tail_pad = 0.09
         speech_sum = sum(c["duration"] for c in raw_line_clips)
         gap_sum = sum(gaps)
         unscaled_total = opener_pad + speech_sum + gap_sum + tail_pad
 
         speed_factor = 1.0
         if unscaled_total > MAX_TOTAL_DURATION:
-            avail_speech_and_gaps = MAX_TOTAL_DURATION - 0.55 - opener_pad - tail_pad
+            avail_speech_and_gaps = MAX_TOTAL_DURATION - 0.35 - opener_pad - tail_pad
             speed_factor = max(1.0, (speech_sum + gap_sum) / max(10.0, avail_speech_and_gaps))
         elif unscaled_total < MIN_TOTAL_DURATION:
-            extra_needed = MIN_TOTAL_DURATION - unscaled_total + 0.6
-            if extra_needed <= 1.2:
-                tail_pad += extra_needed
-            else:
-                tail_pad += 0.9
-                remaining_target = MIN_TOTAL_DURATION + 0.5 - opener_pad - tail_pad
-                speed_factor = max(0.84, (speech_sum + gap_sum) / max(10.0, remaining_target))
+            remaining_target = MIN_TOTAL_DURATION + 0.3 - opener_pad - tail_pad
+            speed_factor = max(0.88, (speech_sum + gap_sum) / max(10.0, remaining_target))
 
         timeline_lines = []
         cursor = opener_pad
@@ -721,10 +716,10 @@ async def build_voiceover_and_mix(
                 cursor += gap_sec
 
         projected_total = cursor + tail_pad
-        if projected_total < MIN_TOTAL_DURATION:
-            tail_pad += MIN_TOTAL_DURATION - projected_total + 0.25
-        elif projected_total > MAX_TOTAL_DURATION:
-            tail_pad = max(0.15, MAX_TOTAL_DURATION - cursor - 0.05)
+        if projected_total > MAX_TOTAL_DURATION:
+            tail_pad = max(0.06, MAX_TOTAL_DURATION - cursor - 0.03)
+        elif projected_total < MIN_TOTAL_DURATION and (MIN_TOTAL_DURATION - cursor) <= 0.45:
+            tail_pad = max(0.08, MIN_TOTAL_DURATION - cursor)
 
         tail_wav = temp_dir / "tail_silence.wav"
         run_cmd(
@@ -767,7 +762,7 @@ async def build_voiceover_and_mix(
         )
 
         total_duration = probe_duration(voice_concat_wav)
-        total_duration = max(MIN_TOTAL_DURATION, min(MAX_TOTAL_DURATION, total_duration))
+        total_duration = max(10.0, min(MAX_TOTAL_DURATION, total_duration))
 
         shot_starts = [l["start"] for l in timeline_lines]
         cliffhanger_start = timeline_lines[-1]["start"]

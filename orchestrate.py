@@ -59,10 +59,10 @@ EST_TZ = _load_tz("America/New_York", _FallbackUSEastern())
 IST_TZ = _load_tz("Asia/Kolkata", timezone(timedelta(hours=5, minutes=30), name="IST"))
 
 DEFAULT_GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
-    "gemini-3.1-pro-preview",
     "gemini-4-hydrogen",
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash-lite",
     "gemini-4-neon",
     "gemini-4-carbon",
 ]
@@ -101,13 +101,80 @@ SHEET_COLUMNS = [
     "Published_At",
 ]
 
-DESCRIPTION_FOOTER = (
+DESCRIPTION_DISCLAIMER = (
     "Follow the complete saga part by part on The Manhwa Vault (@ManhwaVaultDaily)!\n\n"
     "Which Manhwa or Anime arc should we unlock from the Vault next? Drop your pick in the comments.\n\n"
     "Disclaimer: The Manhwa Vault is an independent fan-run commentary and lore analysis channel. "
-    "All manhwa, anime, manga characters, storylines, and trademarks belong to their respective owners.\n\n"
-    "#shorts #manhwa #anime #animelore #globalfreeze #sololeveling #jujutsukaisen #webtoon"
+    "All manhwa, anime, manga characters, storylines, and trademarks belong to their respective owners."
 )
+
+
+def hashtag_slug(text):
+    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
+
+
+def find_series_continuity(series_name, current_part_num=1):
+    """Find playlist ID and immediate previous part URL from published.json for binge session chaining."""
+    target = normalize_token(series_name)
+    if not target:
+        return None, None
+    records = load_published_records()
+    playlist_id = None
+    best_prev_part = 0
+    best_prev_url = None
+    for rec in records:
+        if normalize_token(rec.get("series_name", "")) != target:
+            continue
+        if rec.get("playlist_id"):
+            playlist_id = str(rec["playlist_id"]).strip()
+        vid = str(rec.get("youtube_id") or "").strip()
+        if not vid:
+            continue
+        rec_part, _ = parse_part_info(rec.get("part", ""))
+        if rec_part < current_part_num and rec_part >= best_prev_part:
+            best_prev_part = rec_part
+            best_prev_url = f"https://www.youtube.com/shorts/{vid}"
+    return playlist_id, best_prev_url
+
+
+def build_dynamic_hashtags(series_name, category, allowed_keys, character_metadata):
+    """Build 5-6 laser-targeted hashtags for the specific series and characters."""
+    candidates = ["shorts", "manhwa", "manhwarecap", "animelore"]
+    series_main = str(series_name or "").split(":")[0].split("—")[0].strip()
+    series_tag = hashtag_slug(series_main)[:24]
+    if series_tag:
+        candidates.append(series_tag)
+    for k in allowed_keys[:2]:
+        char_tag = hashtag_slug(character_metadata.get(k, {}).get("display_name") or k)[:20]
+        if char_tag:
+            candidates.append(char_tag)
+    cat_tag = hashtag_slug(str(category or "").split("/")[0])[:20]
+    if cat_tag and cat_tag not in {"manhwa", "anime"}:
+        candidates.append(cat_tag)
+
+    seen = set()
+    tags = []
+    for t in candidates:
+        if t and t not in seen:
+            seen.add(t)
+            tags.append(f"#{t}")
+        if len(tags) >= 6:
+            break
+    return " ".join(tags)
+
+
+def build_description_footer(series_name, category, allowed_keys, character_metadata, playlist_id=None, prev_url=None):
+    lines = []
+    if playlist_id or prev_url:
+        binge_parts = []
+        if prev_url:
+            binge_parts.append(f"Previous Part: {prev_url}")
+        if playlist_id:
+            binge_parts.append(f"Full Saga Playlist: https://www.youtube.com/playlist?list={playlist_id}")
+        lines.append("\n".join(binge_parts))
+    lines.append(DESCRIPTION_DISCLAIMER)
+    lines.append(build_dynamic_hashtags(series_name, category, allowed_keys, character_metadata))
+    return "\n\n".join(lines)
 
 FORBIDDEN_OPENERS = (
     "welcome to",
@@ -380,7 +447,7 @@ def update_sheet_published(sheets_service, sheet_id, tab_name, row_number, video
 
 def build_gemini_prompt(row, allowed_keys, character_metadata, part_num, total_parts, next_part_context, default_theme):
     char_list_desc = "\n".join(
-        f'- "{k}": {character_metadata[k]["display_name"]}'
+        f'- "{k}": {character_metadata[k]["display_name"]} (Visual: {character_metadata[k].get("visual_anchor") or "distinctive dark anime/manhwa character"})'
         for k in allowed_keys
     )
     lead_display = character_metadata[allowed_keys[0]]["display_name"]
@@ -397,7 +464,7 @@ def build_gemini_prompt(row, allowed_keys, character_metadata, part_num, total_p
     )
 
     return f"""You are the head writer and viral YouTube Shorts director for the US channel "The Manhwa Vault" (@ManhwaVaultDaily).
-Write an ultra-high-retention, canon-accurate Manhwa / Anime / Manga dark lore breakdown script engineered for 65%+ Stayed-to-Watch and 100%+ Loop Retention:
+Write an ultra-high-retention, canon-accurate Manhwa / Anime / Manga dark lore breakdown script engineered for 70%+ Stayed-to-Watch and 100%+ Loop Retention:
 
 Episode Details:
 - Sr. No.: {row['Sr. No.']}
@@ -416,44 +483,47 @@ You may ONLY select `character_key` and optional `secondary_character_key` from 
 NEVER output any character key outside this list!
 
 VIRAL RETENTION & PSYCHOLOGY RULES (MANDATORY):
-1. **Length & Pacing:** Output EXACTLY 8 to 10 punchy spoken lines in `lines`, totaling 85 to 105 words total (35 to 41 seconds when spoken briskly; max 10-12 words per line). Zero filler, zero slow buildup.
+1. **Length & Pacing:** Output EXACTLY 8 to 10 punchy spoken lines in `lines`, totaling 75 to 100 words total (29 to 37 seconds when spoken briskly; max 10-12 words per line). Zero filler, zero slow buildup, zero passive Wikipedia-style narration.
 2. **STAGE 1 — Ruthless Scroll-Stopper Hook (Line 0, 0-2s):**
-  - MUST name the iconic character or series (e.g., "{lead_display}", "Zhang Yi", "Sung Jinwoo", "Sukuna", "Gojo", "Kim Dokja", "Guts") within the FIRST 4 WORDS.
-  - Hook US anime & manhwa fans immediately with a brutal betrayal, overpowered twist, or chilling dark canon fact (e.g., "Zhang Yi was eaten alive by the neighbors he saved—until he woke up one month before the freeze.").
-  - NEVER open with weak intros ("Welcome to", "In this video", "Hey guys", "Today we", "In Part").
+  - MUST name "{lead_display}" or the iconic series within the FIRST 4 WORDS.
+  - Open mid-crisis with concrete stakes, brutal betrayal, or shocking numbers (e.g., "Zhang Yi froze to death saving his neighbors—then woke up thirty days early.").
+  - NEVER open with weak intros ("Welcome to", "In this video", "Hey guys", "Today we", "In Part") and avoid cliché filler words ("unleashed", "balance of power", "echoed across").
   - Pair Shot 0 with `comicSplash` or `characterClash`.
 3. **ONE KEY BEAT ONLY — ZERO PLOT OVERLOAD (Lines 1-3):**
-  - Focus strictly on ONE single dramatic conflict, revenge move, or power-scaling turning point. NEVER cram multiple side-plots into one Short.
-  - Keep focus on MAX 2 characters/factions so the viewer never gets confused. Every line must be direct cause-and-effect action, never a Wikipedia summary.
-4. **STAGE 2 — Mid-Video Re-Hook (Line 4, ~13-16s pattern-interrupt after dead silence):**
-  - Right after a dramatic silence beat, drop a sharp twist or ruthless counter-move (e.g., "But they didn't know he had already emptied ten billion in supplies...", "Then he uttered a single word that froze every S-Rank in the room...").
+  - Focus strictly on ONE dramatic conflict, revenge move, or power-scaling turning point. Keep focus on MAX 2 characters/factions.
+4. **STAGE 2 — Mid-Video Re-Hook (Line 4, ~12-15s pattern-interrupt after dead silence):**
+  - Right after a dramatic silence beat, drop a sharp twist or ruthless counter-move (e.g., "They laughed at his empty door—not knowing what lay beneath ten inches of steel.").
   - Pair Shot 4 with `characterClash` or `cosmicReveal`.
 5. **Climax Payoff (Lines 5 to N-2):** Deliver the cold, satisfying canon payoff of the twist with concrete stakes.
-6. **STAGE 3 — Seamless Infinite Loop Cliffhanger (Final Line, ~36-40s):**
-  - Engineer the final line so its last words flow GRAMMATICALLY right back into the first words of Line 0 when the Short auto-loops (ending with an em-dash `—`), while teasing Next Part Context (if Part {part_num} < {total_parts}) or the finale verdict (if Part {part_num} == {total_parts}).
-  - Example loop: Final line ends `"...and that ruthless revenge is the exact reason why—"` -> Line 0 starts `"Zhang Yi was eaten alive by the neighbors he saved..."`.
-7. `redacted_stamp`: 2 to 4 bold uppercase words stamped over the blurred first 1.5s reveal (e.g., "TOO DARK FOR ANIME", "BRUTAL BETRAYAL", "RUTHLESS COMEBACK", "GOD-TIER POWER").
-8. `arc_theme`: choose one of ["doom_emerald", "scarlet_chaos", "gamma_horror", "cosmic_infinity", "symbiote_abyss", "classic_marvel"] (recommended: "{default_theme}").
-9. `shots`: exact 1-to-1 array matching `lines` (same length, `lineIndex` 0..N-1). Each shot object has:
+6. **STAGE 3 — Seamless Infinite Loop Cliffhanger (Final Line, ~31-37s):**
+  - Engineer the final line so its last words flow GRAMMATICALLY right back into Line 0 when the Short auto-loops (ending with `—`), while teasing Next Part Context (if Part {part_num} < {total_parts}) or the finale verdict (if Part {part_num} == {total_parts}).
+7. `character_visuals`: JSON object mapping each allowed character key to a concise visual anchor (hair, outfit, eyes, signature aura) so every generated shot keeps the SAME character face & outfit.
+8. `redacted_stamp`: 2 to 4 bold uppercase words stamped over the opening reveal (e.g., "TOO DARK FOR ANIME", "BRUTAL BETRAYAL", "ZERO MERCY", "COLDEST REVENGE").
+9. `arc_theme`: choose one of ["doom_emerald", "scarlet_chaos", "gamma_horror", "cosmic_infinity", "symbiote_abyss", "classic_marvel"] (recommended: "{default_theme}").
+10. `shots`: exact 1-to-1 array matching `lines` (same length, `lineIndex` 0..N-1). Each shot object has:
   - `lineIndex`: integer
   - `preset`: one of ["comicSplash", "panelAction", "characterClash", "originFlashback", "cosmicReveal", "cliffhangerPanel"]
   - `character_key`: MUST be from the allowed list above
   - `secondary_character_key`: optional string from the allowed list above (use only for `characterClash` when two distinct allowed characters are present)
-  - `caption_box`: short uppercase narrator box (2-6 words)
-  - `sfx_word`: optional sharp anime/manhwa SFX (e.g., "ARISE!", "FREEZE!", "SLASH!", "CRACK!", "BOOM!", "DOMAIN!") or ""
-  - `headline`: punchy uppercase panel headline (MAX 42 chars)
+  - `caption_box`: short uppercase beat badge (2-4 words, e.g., "30 DAYS BEFORE", "THE TRAP SPRINGS")
+  - `sfx_word`: optional sharp anime/manhwa SFX on impact beats (e.g., "ARISE!", "FREEZE!", "SLASH!", "CRACK!", "BOOM!") or ""
+  - `headline`: punchy uppercase panel headline (MAX 36 chars)
+  - `visual_prompt`: concrete 12-22 word visual scene description for AI anime art (camera angle, character pose, facial emotion, environment, dramatic lighting; NO text, NO narration prose!)
   - `issue_tag`: format "{row['Series Name'].upper()} • {row['Year'] or 'MANHWA VAULT'}"
-10. `thumbnail_hook`: 3 to 5 bold uppercase words for the 9:16 manhwa cover thumbnail.
-11. `youtube_title`: High-CTR curiosity title UNDER 88 chars including `(Part {part_num})` and `#shorts` (do NOT repeat Part number twice).
-12. `youtube_description`: 2-3 sentence hooky lore summary (standard channel disclaimer footer will be preserved/appended).
-13. `debate_comment`: ONE short, spicy, polarizing anime/manhwa fan debate question (MAX 140 chars, ending with 👇) to post as the first comment so viewers argue while the Short loops.
-14. `tags`: 10 to 15 US Manhwa/Anime Shorts search tags including "the manhwa vault", "manhwa recap", "anime lore", the series name, and primary character names.
+11. `thumbnail_hook`: 3 to 4 bold uppercase words for the opening shock frame / cover (e.g., "100 MOB VS BUNKER").
+12. `youtube_title`: High-CTR curiosity title UNDER 70 chars total! Put the punchy hook in the FIRST 45 chars, then `(Part {part_num}) #shorts` at the end.
+13. `youtube_description`: 2 crisp curiosity-driven sentences with high-search series & character keywords (channel links & hashtags will be appended automatically).
+14. `debate_comment`: ONE short, polarizing fan debate question UNDER 120 chars forcing a quick side-pick (ending with 👇).
+15. `tags`: 10 to 15 US Manhwa/Anime Shorts search tags including "the manhwa vault", "manhwa recap", "anime lore", the series name, and primary character names.
 
 Return ONLY valid JSON matching this exact top-level schema:
 {{
   "arc_theme": "...",
   "redacted_stamp": "TOO DARK FOR ANIME",
   "thumbnail_hook": "...",
+  "character_visuals": {{
+    "{allowed_keys[0]}": "..."
+  }},
   "lines": ["...", "..."],
   "shots": [
     {{
@@ -464,6 +534,7 @@ Return ONLY valid JSON matching this exact top-level schema:
       "caption_box": "...",
       "sfx_word": "CRACK!",
       "headline": "...",
+      "visual_prompt": "low angle dramatic anime close-up of ...",
       "issue_tag": "{row['Series Name'].upper()} • {row['Year'] or 'VAULT'}"
     }}
   ],
@@ -493,28 +564,33 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
         else notes_clean
     )
 
+    topic_phrase = re.sub(r"^(?:how|when|why|inside|the\s+moment)\s+", "", topic, flags=re.IGNORECASE).strip() or topic
+    if len(topic_phrase) > 64:
+        topic_phrase = topic_phrase[:61].rsplit(" ", 1)[0].rstrip(",;:-")
+
     if part_num < total_parts:
         if next_part_context and next_part_context.get("topic"):
+            nxt_phrase = re.sub(r"^(?:how|when|why|inside)\s+", "", next_part_context["topic"], flags=re.IGNORECASE).strip()
             closing_line = (
-                f"And in Part {part_num + 1}, {next_part_context['topic']} proves the exact reason why—"
+                f"And in Part {part_num + 1}, {nxt_phrase[:58].rstrip()} proves the exact reason why—"
             )
         else:
             closing_line = (
-                f"And in Part {part_num + 1}, this ruthless comeback sparks chaos proving why—"
+                f"And in Part {part_num + 1}, this cold comeback sparks chaos proving why—"
             )
     else:
         closing_line = (
-            f"That move sealed {series} forever—drop your next saga pick below because—"
+            f"That move sealed {series.split(':')[0]} forever—drop your next saga pick below because—"
         )
 
     lines = [
-        f"{lead_name} was pushed past the breaking point—one dark betrayal in {series} changed everything.",
-        f"When {topic} hit, {lead_name} refused to play by the old rules.",
-        f"Canon reveals {notes_lower_lead}, turning survival into cold calculation.",
+        f"{lead_name} was pushed past the breaking point—one dark betrayal in {series.split(':')[0]} changed everything.",
+        f"When {topic_phrase} struck, {lead_name} refused to play by the old rules.",
+        f"Canon reveals {notes_lower_lead}, turning survival into cold revenge.",
         f"Every fragile alliance shattered the second {second_name} stepped into the spotlight.",
-        f"But here's the twist nobody saw coming—{lead_name} never once begged for mercy.",
-        f"Instead, that ruthless counterstrike rewrote the balance of power forever.",
-        f"One cold decision echoed across the entire world—and nobody walked away untouched.",
+        f"But nobody saw the real trap coming—{lead_name} never once begged for mercy.",
+        f"Instead, that ruthless counterstrike flipped the entire hierarchy upside down.",
+        f"One cold decision sealed their fate—and nobody walked away untouched.",
         closing_line,
     ]
 
@@ -531,24 +607,40 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
     sfx_pool = ["CRACK!", "", "SLASH!", "BOOM!", "FREEZE!", "ARISE!", "", ""]
     captions = [
         f"{year} • MANHWA VAULT",
-        "THE BETRAYAL BEGINS",
+        "THE BETRAYAL",
         "HIDDEN POWER",
-        "SHATTERED ALLIANCE",
+        "SHATTERED TRUST",
         "COLDEST TWIST",
-        "THE RUTHLESS STRIKE",
-        "WORLD REWRITTEN",
-        f"PART {part_num + 1} TEASE" if part_num < total_parts else "FINAL VERDICT",
+        "ZERO MERCY",
+        "FATE SEALED",
+        "THE CLIFFHANGER" if part_num < total_parts else "FINAL VERDICT",
     ]
     headlines = [
-        f"{lead_name.upper()} UNLEASHED",
-        topic.upper()[:42],
-        "THE SECRET MOVE",
-        f"{lead_name.upper()} VS {second_name.upper()}"[:42],
+        f"{lead_name.upper()} STRIKES BACK",
+        topic_phrase.upper()[:36],
+        "THE HIDDEN PLAN",
+        f"{lead_name.upper()} VS {second_name.upper()}"[:36],
         "TOO DARK FOR ANIME",
         "NO MERCY GIVEN",
-        "POWER SHIFTED",
+        "TOTAL DOMINATION",
         "WHAT HAPPENS NEXT?" if part_num < total_parts else "THE SAGA FINALE",
     ]
+    visual_prompts = [
+        f"dramatic low angle anime key visual of {lead_name}, intense glowing eyes, dark winter storm atmosphere",
+        f"moody cold anime flashback scene, {second_name} looming in dark shadows, icy tension",
+        f"cinematic dark manhwa action frame, {lead_name} activating hidden supernatural power, sharp rim lighting",
+        f"intense anime standoff between {lead_name} and {second_name}, crackling energy clash",
+        f"shocking anime reveal of {lead_name} with cold fearless smirk, dramatic overhead lighting",
+        f"high contrast dark anime confrontation, {lead_name} dominating the scene, glowing aura",
+        f"ominous anime wide shot of frozen wasteland under dark storm clouds, solitary silhouette",
+        f"chilling anime cliffhanger silhouette staring into icy darkness, eerie rim glow",
+    ]
+
+    character_visuals = {
+        k: character_metadata[k].get("visual_anchor")
+        or f"distinctive dark korean manhwa anime character {character_metadata[k]['display_name']}, sharp shading, dramatic eyes"
+        for k in allowed_keys
+    }
 
     issue_tag = f"{series.upper()} • {year}".strip(" •")
     shots = []
@@ -568,34 +660,41 @@ def build_deterministic_fallback_script(row, allowed_keys, character_metadata, p
             "secondary_character_key": sec_k,
             "caption_box": captions[idx],
             "sfx_word": sfx_pool[idx],
-            "headline": headlines[idx][:42],
+            "headline": headlines[idx][:36],
+            "visual_prompt": visual_prompts[idx],
             "issue_tag": issue_tag,
         })
 
     base_title = f"{topic} (Part {part_num}) #shorts"
-    if len(base_title) >= 88:
-        max_topic = 88 - len(f" (Part {part_num}) #shorts") - 1
-        base_title = f"{topic[:max_topic].rstrip()} (Part {part_num}) #shorts"
+    if len(base_title) >= 75:
+        suffix = f" (Part {part_num}) #shorts"
+        avail = 74 - len(suffix)
+        cut_topic = topic[:avail].rsplit(" ", 1)[0] if " " in topic[:avail] else topic[:avail]
+        cut_topic = re.sub(r"(?:'s|\b(?:a|an|the|in|of|to|for|with|and|or))$", "", cut_topic.strip(), flags=re.IGNORECASE).rstrip(" ,;:-")
+        base_title = f"{cut_topic}{suffix}"
 
     summary = (
-        f"Inside {series} ({year}), {topic} pushed {lead_name} to the edge in this dark lore breakdown. "
-        f"Watch how the confrontation with {', '.join(character_metadata[k]['display_name'] for k in allowed_keys[:2])} changed the story forever."
+        f"Inside {series} ({year}), {topic_phrase} pushed {lead_name} past the edge in this dark lore breakdown. "
+        f"See how the clash with {', '.join(character_metadata[k]['display_name'] for k in allowed_keys[:2])} changed everything."
     )
+    playlist_id, prev_url = find_series_continuity(series, part_num)
+    footer = build_description_footer(series, row.get("Category", ""), allowed_keys, character_metadata, playlist_id, prev_url)
 
     if len(allowed_keys) > 1 and second_name != lead_name:
-        debate_comment = f"Be honest — was {lead_name} completely justified against {second_name} here, or too ruthless? 👇"
+        debate_comment = f"Team {lead_name} or did {second_name} deserve one more chance? Pick a side 👇"
     else:
-        debate_comment = f"Be honest — would you survive what {lead_name} went through here, or fold immediately? 👇"
+        debate_comment = f"Would you survive what {lead_name} went through or fold on day one? 👇"
 
     return {
         "arc_theme": default_theme,
         "redacted_stamp": "TOO DARK FOR ANIME",
-        "thumbnail_hook": f"{lead_name.upper()} UNLEASHED"[:34],
+        "thumbnail_hook": f"{lead_name.upper()} VS ALL"[:30],
+        "character_visuals": character_visuals,
         "lines": lines,
         "shots": shots,
         "youtube_title": base_title,
-        "youtube_description": f"{summary}\n\n{DESCRIPTION_FOOTER}",
-        "debate_comment": debate_comment[:160],
+        "youtube_description": f"{summary}\n\n{footer}",
+        "debate_comment": debate_comment[:140],
         "tags": [
             "the manhwa vault",
             "manhwa recap",
@@ -637,7 +736,7 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
             lines[-1] = fallback["lines"][-1]
 
     word_count = sum(len(re.findall(r"\S+", l)) for l in lines)
-    if word_count < 70 or word_count > 128:
+    if word_count < 65 or word_count > 125:
         lines = fallback["lines"]
 
     raw_theme = str(raw_script.get("arc_theme") or "").strip()
@@ -646,6 +745,14 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
     raw_stamp = str(raw_script.get("redacted_stamp") or fallback["redacted_stamp"]).strip().upper()
     stamp_words = raw_stamp.split()[:4]
     redacted_stamp = (" ".join(stamp_words) if stamp_words else "TOO DARK FOR ANIME")[:24]
+
+    raw_char_visuals = raw_script.get("character_visuals") if isinstance(raw_script.get("character_visuals"), dict) else {}
+    character_visuals = {}
+    for k in allowed_keys:
+        vis = str(raw_char_visuals.get(k) or "").strip()
+        if not vis:
+            vis = fallback["character_visuals"].get(k, "")
+        character_visuals[k] = vis[:160]
 
     raw_shots = raw_script.get("shots") or []
     allowed_set = set(allowed_keys)
@@ -693,7 +800,10 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
             caption_box = fallback["shots"][idx % len(fallback["shots"])]["caption_box"]
 
         sfx_word = str(src.get("sfx_word") or "").strip().upper()
-        headline = str(src.get("headline") or row["Topic"] or series_upper).strip().upper()[:42]
+        headline = str(src.get("headline") or row["Topic"] or series_upper).strip().upper()[:36]
+        visual_prompt = str(src.get("visual_prompt") or "").strip()
+        if not visual_prompt:
+            visual_prompt = fallback["shots"][idx % len(fallback["shots"])]["visual_prompt"]
         issue_tag = str(src.get("issue_tag") or default_issue_tag).strip().upper()[:48]
 
         validated_shots.append({
@@ -701,9 +811,10 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
             "preset": preset,
             "character_key": char_key,
             "secondary_character_key": sec_key,
-            "caption_box": caption_box[:48],
-            "sfx_word": sfx_word[:16],
+            "caption_box": caption_box[:40],
+            "sfx_word": sfx_word[:14],
             "headline": headline,
+            "visual_prompt": visual_prompt[:220],
             "issue_tag": issue_tag,
         })
 
@@ -713,23 +824,34 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
         yt_title = f"{yt_title} {part_marker}"
     if "#shorts" not in yt_title.lower():
         yt_title = f"{yt_title} #shorts"
-    if len(yt_title) >= 88:
+    if len(yt_title) >= 75:
         suffix = f" {part_marker} #shorts"
         stripped = re.sub(r"\([^)]*part\s*\d+[^)]*\)", "", yt_title, flags=re.IGNORECASE)
         stripped = re.sub(r"#shorts", "", stripped, flags=re.IGNORECASE).strip(" :-|")
-        avail = 87 - len(suffix)
-        yt_title = f"{stripped[:avail].rstrip()}{suffix}"
+        avail = 74 - len(suffix)
+        cut = stripped[:avail].rsplit(" ", 1)[0] if " " in stripped[:avail] else stripped[:avail]
+        cut = re.sub(r"(?:'s|\b(?:a|an|the|in|of|to|for|with|and|or))$", "", cut.strip(), flags=re.IGNORECASE).rstrip(" ,;:-")
+        yt_title = f"{cut}{suffix}"
 
     yt_desc = str(raw_script.get("youtube_description") or "").strip()
     if not yt_desc:
         yt_desc = fallback["youtube_description"]
     elif "The Manhwa Vault is an independent fan-run commentary" not in yt_desc:
-        yt_desc = f"{yt_desc}\n\n{DESCRIPTION_FOOTER}"
+        playlist_id, prev_url = find_series_continuity(row["Series Name"], part_num)
+        footer = build_description_footer(
+            row["Series Name"],
+            row.get("Category", ""),
+            allowed_keys,
+            character_metadata,
+            playlist_id,
+            prev_url,
+        )
+        yt_desc = f"{yt_desc}\n\n{footer}"
 
     debate_comment = str(raw_script.get("debate_comment") or fallback["debate_comment"]).strip()
     if len(debate_comment) < 12:
         debate_comment = fallback["debate_comment"]
-    debate_comment = debate_comment[:180]
+    debate_comment = debate_comment[:160]
 
     raw_tags = raw_script.get("tags") if isinstance(raw_script.get("tags"), list) else []
     mandatory = [
@@ -754,7 +876,7 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
         final_tags.append(extra)
 
     thumb_hook = str(raw_script.get("thumbnail_hook") or fallback["thumbnail_hook"]).strip().upper()
-    thumb_words = thumb_hook.split()[:5]
+    thumb_words = thumb_hook.split()[:4]
     thumb_hook = " ".join(thumb_words) if thumb_words else fallback["thumbnail_hook"]
 
     return {
@@ -771,6 +893,7 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
         "lead_character_key": allowed_keys[0],
         "allowed_character_keys": allowed_keys,
         "character_metadata": character_metadata,
+        "character_visuals": character_visuals,
         "next_part_context": next_part_context,
         "thumbnail_hook": thumb_hook,
         "lines": lines,
@@ -922,12 +1045,13 @@ def upload_video_and_thumbnail(youtube, script_data, video_path, thumb_path, pri
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
+    category_id = os.environ.get("YOUTUBE_CATEGORY_ID", "24").strip() or "24"
     body = {
         "snippet": {
             "title": script_data["youtube_title"],
             "description": script_data["youtube_description"],
             "tags": script_data["tags"],
-            "categoryId": "24",
+            "categoryId": category_id,
             "defaultLanguage": "en",
             "defaultAudioLanguage": "en",
         },
@@ -947,7 +1071,7 @@ def upload_video_and_thumbnail(youtube, script_data, video_path, thumb_path, pri
             print(f"[orchestrate] YouTube upload progress: {int(status.progress() * 100)}%")
 
     video_id = response["id"]
-    video_url = f"[https://www.youtube.com/shorts/](https://www.youtube.com/shorts/){video_id}"
+    video_url = f"https://www.youtube.com/shorts/{video_id}"
     print(f"[orchestrate] Uploaded Short ({privacy_status}): {video_url}")
 
     if thumb_path.exists():
@@ -1225,6 +1349,8 @@ def main():
         ]
         if allow_placeholder:
             shots_cmd.append("--allow-fallback")
+        if args.offline_smoke:
+            shots_cmd.append("--offline")
         run_subprocess(shots_cmd, "generate per-shot anime illustrations")
 
         # Full-Screen 9:16 Anime Motion Canvas & FFmpeg Video Rendering

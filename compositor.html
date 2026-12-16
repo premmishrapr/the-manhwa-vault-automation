@@ -229,17 +229,48 @@
         return state.shotImages[0] || state.coverImg || null;
       }
 
+      function drawAnimeSpeedLines(alpha, accentColor, timeSec) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        const cx = WIDTH * 0.5;
+        const cy = HEIGHT * 0.42;
+        const count = 34;
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2 + Math.sin(timeSec * 4 + i) * 0.025;
+          const innerR = 390 + (i % 4) * 55;
+          const outerR = 1280;
+          ctx.strokeStyle = i % 3 === 0 ? accentColor : "#FFFFFF";
+          ctx.globalAlpha = alpha * (i % 2 === 0 ? 0.24 : 0.14);
+          ctx.lineWidth = i % 5 === 0 ? 5 : 2.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR);
+          ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       function drawAnimeAtmosphere(timeSec, shotIdx) {
         const pal = state.palette;
+        const theme = state.script?.arc_theme || "cosmic_infinity";
         ctx.save();
 
-        // Soft drifting snow / ash motes
+        // Theme-adapted drifting particles (snow/ash, embers, or shadow wisps)
         for (let i = 0; i < PARTICLES.length; i++) {
           const p = PARTICLES[i];
-          const x = p.xSeed * WIDTH + Math.sin(timeSec * 1.35 + p.phase) * p.driftX;
-          const y = ((p.ySeed * HEIGHT + timeSec * p.speedY) % (HEIGHT + 40)) - 20;
-          ctx.fillStyle = i % 5 === 0 ? pal.gold : "#E2F1FF";
-          ctx.globalAlpha = 0.16 + (i % 3) * 0.08;
+          const isEmber = theme === "scarlet_chaos";
+          const yDir = isEmber ? -1 : 1;
+          const x = p.xSeed * WIDTH + Math.sin(timeSec * 1.45 + p.phase) * p.driftX;
+          const rawY = p.ySeed * HEIGHT + yDir * timeSec * p.speedY;
+          const y = ((rawY % (HEIGHT + 40)) + (HEIGHT + 40)) % (HEIGHT + 40) - 20;
+          if (isEmber) {
+            ctx.fillStyle = i % 3 === 0 ? pal.gold : pal.primary;
+          } else if (theme === "symbiote_abyss") {
+            ctx.fillStyle = i % 4 === 0 ? pal.secondary : pal.primary;
+          } else {
+            ctx.fillStyle = i % 5 === 0 ? pal.gold : "#E2F1FF";
+          }
+          ctx.globalAlpha = 0.18 + (i % 3) * 0.09;
           ctx.beginPath();
           ctx.arc(x, y, p.r, 0, Math.PI * 2);
           ctx.fill();
@@ -256,22 +287,22 @@
           HEIGHT * 0.72
         );
         radVig.addColorStop(0, "rgba(0, 0, 0, 0)");
-        radVig.addColorStop(1, "rgba(2, 4, 10, 0.55)");
+        radVig.addColorStop(1, "rgba(2, 4, 10, 0.58)");
         ctx.fillStyle = radVig;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        const topFade = ctx.createLinearGradient(0, 0, 0, 260);
-        topFade.addColorStop(0, "rgba(2, 4, 10, 0.45)");
+        const topFade = ctx.createLinearGradient(0, 0, 0, 280);
+        topFade.addColorStop(0, "rgba(2, 4, 10, 0.62)");
         topFade.addColorStop(1, "rgba(2, 4, 10, 0)");
         ctx.fillStyle = topFade;
-        ctx.fillRect(0, 0, WIDTH, 260);
+        ctx.fillRect(0, 0, WIDTH, 280);
 
-        const botFade = ctx.createLinearGradient(0, 1080, 0, HEIGHT);
+        const botFade = ctx.createLinearGradient(0, 1020, 0, HEIGHT);
         botFade.addColorStop(0, "rgba(2, 4, 10, 0)");
-        botFade.addColorStop(0.45, "rgba(2, 4, 10, 0.58)");
-        botFade.addColorStop(1, "rgba(2, 4, 10, 0.90)");
+        botFade.addColorStop(0.42, "rgba(2, 4, 10, 0.64)");
+        botFade.addColorStop(1, "rgba(2, 4, 10, 0.94)");
         ctx.fillStyle = botFade;
-        ctx.fillRect(0, 1080, WIDTH, HEIGHT - 1080);
+        ctx.fillRect(0, 1020, WIDTH, HEIGHT - 1020);
 
         // Subtle ambient rim shift by shot
         const pulse = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + shotIdx);
@@ -283,7 +314,7 @@
           HEIGHT * 0.7,
           760
         );
-        rimGlow.addColorStop(0, pal.primary + (pulse > 0.5 ? "18" : "10"));
+        rimGlow.addColorStop(0, pal.primary + (pulse > 0.5 ? "1A" : "10"));
         rimGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = rimGlow;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -296,18 +327,26 @@
         const breatheX = Math.cos(timeSec * 1.4 + shotIdx * 1.1) * 5;
         const breatheY = Math.sin(timeSec * 2.1 + shotIdx * 0.8) * 6;
 
-        let zoom = 1.07 + prog * 0.11;
-        let panX = lerp(-18, 18, prog) + breatheX;
+        let zoom = 1.07 + prog * 0.12;
+        let panX = lerp(-20, 20, prog) + breatheX;
         let panY = lerp(12, -20, prog) + breatheY;
 
         if (shot.preset === "originFlashback") {
-          zoom = 1.18 - prog * 0.09;
-          panX = lerp(16, -16, prog) + breatheX;
+          zoom = 1.19 - prog * 0.10;
+          panX = lerp(18, -18, prog) + breatheX;
         } else if (shot.preset === "characterClash" || shot.preset === "cliffhangerPanel") {
-          zoom = 1.08 + prog * 0.14;
+          zoom = 1.09 + prog * 0.15;
           panY = lerp(16, -24, prog) + breatheY;
         } else if (shotIdx % 2 === 1) {
-          panX = lerp(18, -18, prog) + breatheX;
+          panX = lerp(20, -20, prog) + breatheX;
+        }
+
+        // Mid-shot subtle camera punch on longer shots so energy never plateaus
+        if (shotDur > 3.1) {
+          const midLocal = localTime - shotDur * 0.52;
+          if (midLocal >= 0 && midLocal < 0.24) {
+            zoom += (1 - easeOutCubic(midLocal / 0.24)) * 0.035;
+          }
         }
 
         // Impact shake + punch zoom on scene cuts
@@ -317,10 +356,10 @@
         const shakeDur = isRehook ? 0.28 : 0.18;
         if (localTime >= 0 && localTime < shakeDur) {
           const decay = 1 - localTime / shakeDur;
-          const baseAmp = isRehook ? 20 : (shotIdx === 0 ? 14 : 10);
+          const baseAmp = isRehook ? 20 : (shotIdx === 0 ? 15 : 10);
           shakeX = Math.sin(localTime * 220) * decay * baseAmp;
           shakeY = Math.cos(localTime * 270) * decay * baseAmp * 0.75;
-          punchZoom = (1 - easeOutCubic(localTime / shakeDur)) * (isRehook ? 0.07 : 0.04);
+          punchZoom = (1 - easeOutCubic(localTime / shakeDur)) * (isRehook ? 0.075 : 0.045);
         }
 
         return {
@@ -361,10 +400,15 @@
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
         } else if (shot.preset === "cosmicReveal") {
           const aura = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.38, 60, WIDTH * 0.5, HEIGHT * 0.42, 720);
-          aura.addColorStop(0, pal.primary + "24");
+          aura.addColorStop(0, pal.primary + "28");
           aura.addColorStop(1, "rgba(0, 0, 0, 0)");
           ctx.fillStyle = aura;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        }
+
+        if (shot.preset === "comicSplash" || shot.preset === "characterClash" || shot.preset === "cosmicReveal" || isRehook) {
+          const lineAlpha = isRehook ? 0.9 : (shotIdx === 0 && timeSec < 1.8 ? 0.85 : 0.42);
+          drawAnimeSpeedLines(lineAlpha, pal.primary, timeSec);
         }
       }
 
@@ -374,18 +418,158 @@
           const decay = Math.pow(1 - localTime / 0.28, 2);
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
-          ctx.globalAlpha = 0.55 * decay;
+          ctx.globalAlpha = 0.58 * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           ctx.fillStyle = pal.primary;
-          ctx.globalAlpha = 0.18 * decay;
+          ctx.globalAlpha = 0.22 * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+          ctx.strokeStyle = pal.gold;
+          ctx.lineWidth = 8 * decay;
+          ctx.globalAlpha = 0.65 * decay;
+          ctx.beginPath();
+          ctx.arc(WIDTH * 0.5, HEIGHT * 0.44, 140 + easeOutCubic(localTime / 0.28) * 520, 0, Math.PI * 2);
+          ctx.stroke();
           ctx.restore();
         } else if (localTime >= 0 && localTime < 0.15) {
           const decay = Math.pow(1 - localTime / 0.15, 2);
           ctx.save();
           ctx.fillStyle = "#FFFFFF";
-          ctx.globalAlpha = (shotIdx === 0 ? 0.26 : 0.32) * decay;
+          ctx.globalAlpha = (shotIdx === 0 ? 0.24 : 0.30) * decay;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.restore();
+        }
+      }
+
+      function drawTopHud(timeSec) {
+        const pal = state.palette;
+        const script = state.script || {};
+        const prog = clamp(timeSec / Math.max(1, state.totalDuration), 0, 1);
+
+        // Top retention progress bar
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.fillRect(0, 0, WIDTH, 7);
+        const barGrad = ctx.createLinearGradient(0, 0, WIDTH, 0);
+        barGrad.addColorStop(0, pal.primary);
+        barGrad.addColorStop(1, pal.gold);
+        ctx.fillStyle = barGrad;
+        ctx.fillRect(0, 0, WIDTH * prog, 7);
+
+        // Sleek series + part pill in top safe zone
+        const seriesBase = String(script.series_name || "THE MANHWA VAULT").split(":")[0].trim().toUpperCase();
+        const partNum = script.part_number || 1;
+        const totalParts = script.total_parts || 1;
+        const badgeText = `${seriesBase.slice(0, 26)}  •  PART ${partNum}/${totalParts}`;
+        ctx.font = `900 24px ${FONT_SANS}`;
+        const bw = Math.min(760, ctx.measureText(badgeText).width + 44);
+        const bh = 46;
+        const bx = (WIDTH - bw) / 2;
+        const by = 104;
+        roundRectPath(bx, by, bw, bh, 23);
+        ctx.fillStyle = "rgba(4, 7, 16, 0.78)";
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = pal.primary;
+        ctx.stroke();
+        ctx.fillStyle = "#F8FAFC";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badgeText, WIDTH / 2, by + bh / 2 + 1);
+        ctx.restore();
+      }
+
+      function drawHookAndSfxOverlays(shot, shotIdx, localTime, timeSec) {
+        const pal = state.palette;
+        const script = state.script || {};
+
+        // 1. Opening scroll-stopper stamp (0.0s .. 1.65s)
+        if (timeSec < 1.65) {
+          const stamp = String(script.redacted_stamp || "TOO DARK FOR ANIME").toUpperCase();
+          const enterT = clamp(timeSec / 0.22, 0, 1);
+          const exitAlpha = timeSec > 1.25 ? 1 - clamp((timeSec - 1.25) / 0.4, 0, 1) : 1;
+          const scale = lerp(1.55, 1.0, easeOutCubic(enterT));
+
+          ctx.save();
+          ctx.globalAlpha = exitAlpha;
+          ctx.translate(WIDTH * 0.48, 250);
+          ctx.rotate(-0.045);
+          ctx.scale(scale, scale);
+          ctx.font = `900 44px ${FONT_DISPLAY}`;
+          const tw = ctx.measureText(stamp).width + 58;
+          const th = 72;
+          roundRectPath(-tw / 2, -th / 2, tw, th, 12);
+          ctx.fillStyle = "rgba(185, 28, 28, 0.92)";
+          ctx.fill();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = pal.gold;
+          ctx.stroke();
+          drawStrokeText(stamp, 0, 2, `900 44px ${FONT_DISPLAY}`, "#FFFFFF", "#000000", 8, "center");
+          ctx.restore();
+        }
+
+        // 2. Manga SFX pop on cut entry (first 0.85s)
+        const sfxWord = String(shot?.sfx_word || "").trim().toUpperCase();
+        if (sfxWord && localTime >= 0.04 && localTime < 0.85) {
+          const enter = clamp((localTime - 0.04) / 0.16, 0, 1);
+          const exit = localTime > 0.55 ? 1 - clamp((localTime - 0.55) / 0.30, 0, 1) : 1;
+          const popScale = lerp(0.55, 1.08, easeOutCubic(enter));
+          ctx.save();
+          ctx.globalAlpha = exit;
+          ctx.translate(760, 390);
+          ctx.rotate(-0.14);
+          ctx.scale(popScale, popScale);
+          drawStrokeText(sfxWord, 0, 0, `900 72px ${FONT_DISPLAY}`, pal.gold, "#000000", 14, "center");
+          ctx.restore();
+        }
+
+        // 3. Story beat eyebrow tag above safe-zone captions
+        const beat = String(shot?.caption_box || "").trim().toUpperCase();
+        if (beat) {
+          ctx.save();
+          ctx.font = `900 24px ${FONT_SANS}`;
+          const bw = Math.min(620, ctx.measureText(beat).width + 36);
+          const bh = 40;
+          const bx = 495 - bw / 2;
+          const by = 1138;
+          roundRectPath(bx, by, bw, bh, 10);
+          ctx.fillStyle = "rgba(4, 8, 18, 0.82)";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = pal.secondary;
+          ctx.stroke();
+          ctx.fillStyle = pal.secondary;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(beat, 495, by + bh / 2 + 1);
+          ctx.restore();
+        }
+
+        // 4. Final 2.3s binge CTA pill
+        if (timeSec >= state.totalDuration - 2.3) {
+          const partNum = script.part_number || 1;
+          const totalParts = script.total_parts || 1;
+          const cta = partNum < totalParts
+            ? `PART ${partNum + 1} NEXT  •  FULL SAGA IN PLAYLIST`
+            : "DROP YOUR NEXT MANHWA PICK BELOW";
+          const pulse = 0.86 + 0.14 * Math.sin(timeSec * 8);
+          ctx.save();
+          ctx.globalAlpha = clamp((timeSec - (state.totalDuration - 2.3)) / 0.25, 0, 1) * pulse;
+          ctx.font = `900 24px ${FONT_SANS}`;
+          const cw = Math.min(700, ctx.measureText(cta).width + 40);
+          const ch = 46;
+          const cx = 495 - cw / 2;
+          const cy = 1435;
+          roundRectPath(cx, cy, cw, ch, 23);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = pal.gold;
+          ctx.stroke();
+          ctx.fillStyle = pal.gold;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(cta, 495, cy + ch / 2 + 1);
           ctx.restore();
         }
       }
@@ -421,18 +605,22 @@
         const chunkIdx = Math.floor(activeWordIdx / chunkSize);
         const chunk = words.slice(chunkIdx * chunkSize, (chunkIdx + 1) * chunkSize);
         const localActiveIdx = activeWordIdx - chunkIdx * chunkSize;
+        const activeWordObj = words[activeWordIdx];
+        const wordElapsed = Math.max(0, timeSec - (activeWordObj ? activeWordObj.start : timeSec));
+        const popFactor = lerp(1.14, 1.0, easeOutCubic(clamp(wordElapsed / 0.11, 0, 1)));
 
-        const baseFont = `900 76px ${FONT_DISPLAY}`;
-        const activeFont = `900 84px ${FONT_DISPLAY}`;
+        const baseFont = `900 68px ${FONT_DISPLAY}`;
+        const activeFont = `900 76px ${FONT_DISPLAY}`;
         ctx.save();
         ctx.font = baseFont;
 
         const rows = [];
         let curRow = [];
         let curW = 0;
-        const maxRowW = 880;
-        const gapW = 32;
-        const padX = 18;
+        const maxRowW = 740;
+        const captionCenterX = 495;
+        const gapW = 26;
+        const padX = 16;
 
         for (let i = 0; i < chunk.length; i++) {
           const upper = String(chunk[i].word || "").toUpperCase();
@@ -451,32 +639,33 @@
         }
         if (curRow.length > 0) rows.push(curRow);
 
-        const startY = rows.length === 1 ? 1365 : 1315;
-        const lineStep = 102;
+        const startY = rows.length === 1 ? 1285 : 1240;
+        const lineStep = 94;
 
         for (let r = 0; r < rows.length; r++) {
           const row = rows[r];
           const totalRowW = row.reduce((acc, item) => acc + item.boxW, 0) + Math.max(0, row.length - 1) * gapW;
-          let cursorX = WIDTH / 2 - totalRowW / 2;
+          let cursorX = captionCenterX - totalRowW / 2;
           const centerY = startY + r * lineStep;
 
           for (const item of row) {
             const wordCenterX = cursorX + item.boxW / 2;
             if (item.isActive) {
               ctx.save();
+              ctx.translate(wordCenterX, centerY);
+              ctx.scale(popFactor, popFactor);
               const pillW = item.boxW;
-              const pillH = 92;
-              roundRectPath(wordCenterX - pillW / 2, centerY - pillH / 2, pillW, pillH, 16);
-              ctx.fillStyle = "rgba(5, 8, 18, 0.84)";
+              const pillH = 84;
+              roundRectPath(-pillW / 2, -pillH / 2, pillW, pillH, 16);
+              ctx.fillStyle = "rgba(5, 8, 18, 0.88)";
               ctx.fill();
               ctx.lineWidth = 4;
               ctx.strokeStyle = pal.primary;
               ctx.stroke();
+              drawStrokeText(item.text, 0, 3, activeFont, pal.gold, "#000000", 13, "center");
               ctx.restore();
-
-              drawStrokeText(item.text, wordCenterX, centerY + 3, activeFont, pal.gold, "#000000", 14, "center");
             } else {
-              drawStrokeText(item.text, wordCenterX, centerY + 3, baseFont, "#FFFFFF", "#000000", 13, "center");
+              drawStrokeText(item.text, wordCenterX, centerY + 3, baseFont, "#FFFFFF", "#000000", 12, "center");
             }
             cursorX += item.boxW + gapW;
           }
@@ -560,6 +749,8 @@
         drawFullScreenShot(shot, lineIdx, localTime, shotDur, isRehook, t);
         drawAnimeAtmosphere(t, lineIdx);
         drawImpactFlash(lineIdx, localTime, isRehook);
+        drawTopHud(t);
+        drawHookAndSfxOverlays(shot, lineIdx, localTime, t);
         drawViralCaptions(line, t);
 
         return canvas.toDataURL("image/jpeg", quality || 0.92);
@@ -584,10 +775,27 @@
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
         if (heroImg) {
-          drawImageCoverSafe(heroImg, 0, 0, WIDTH, HEIGHT, 1.05, 0, 0, 0.28);
+          drawImageCoverSafe(heroImg, 0, 0, WIDTH, HEIGHT, 1.07, 0, 0, 0.28);
         }
 
+        drawAnimeSpeedLines(0.75, pal.primary, 0.6);
         drawAnimeAtmosphere(1.2, 0);
+
+        // Top shock stamp ribbon on cover thumbnail
+        const stamp = String(script.redacted_stamp || "TOO DARK FOR ANIME").toUpperCase();
+        ctx.save();
+        ctx.translate(WIDTH * 0.5, 225);
+        ctx.rotate(-0.04);
+        ctx.font = `900 44px ${FONT_DISPLAY}`;
+        const sw = ctx.measureText(stamp).width + 58;
+        roundRectPath(-sw / 2, -36, sw, 72, 12);
+        ctx.fillStyle = "rgba(185, 28, 28, 0.94)";
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = pal.gold;
+        ctx.stroke();
+        drawStrokeText(stamp, 0, 2, `900 44px ${FONT_DISPLAY}`, "#FFFFFF", "#000000", 8, "center");
+        ctx.restore();
 
         // Clean eyebrow badge above the anime title hook
         const eyebrow = `${seriesTitle.split(":")[0].trim()}  •  PART ${partNum} OF ${totalParts}`.slice(0, 38);
@@ -596,9 +804,9 @@
         const ebW = Math.min(860, ctx.measureText(eyebrow).width + 54);
         const ebH = 54;
         const ebX = (WIDTH - ebW) / 2;
-        const ebY = 1170;
+        const ebY = 1150;
         roundRectPath(ebX, ebY, ebW, ebH, 14);
-        ctx.fillStyle = "rgba(4, 7, 16, 0.85)";
+        ctx.fillStyle = "rgba(4, 7, 16, 0.88)";
         ctx.fill();
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = pal.primary;
@@ -614,9 +822,9 @@
           .toUpperCase()
           .replace(/[^\w\s'!?-]/g, "");
         const hookText = rawHook.split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
-        const hookLines = wrapLines(hookText, 920, `900 104px ${FONT_DISPLAY}`).slice(0, 3);
-        const startY = 1345;
-        const stepY = 114;
+        const hookLines = wrapLines(hookText, 900, `900 104px ${FONT_DISPLAY}`).slice(0, 3);
+        const startY = 1320;
+        const stepY = 112;
 
         for (let i = 0; i < hookLines.length; i++) {
           const fill = i === hookLines.length - 1 ? pal.gold : "#FFFFFF";

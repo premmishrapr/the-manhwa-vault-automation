@@ -1,8 +1,12 @@
-# earth-616-explained-cloud
+# The Manhwa Vault — Automated Shorts Engine
 
-Automated cloud YouTube Shorts production pipeline for the US-targeted English Marvel Comics lore channel **Earth-616-Explained**.
+Automated cloud YouTube Shorts production pipeline for **The Manhwa Vault** (`@ManhwaVaultDaily`).
 
-Produces 9:16 vertical (`1080x1920`, `24 FPS`, `46–54s`) Marvel comic-book style Shorts sequentially part-by-part, enforcing strict canonical character accuracy, next-part cliffhanger continuity, US Eastern daily upload caps, and automatic YouTube series playlists.
+Produces 9:16 vertical (`1080x1920`, `30 FPS`, `30–42s`) dark anime/manhwa lore Shorts part-by-part with:
+- High-retention 3-stage scripting (2-second scroll-stopper hook, single-beat escalation, mid-video silent twist re-hook, seamless grammatical infinite loop)
+- Broadcast-mastered voiceover (`edge-tts` `en-US-AndrewNeural` with `gTTS`/`espeak` fallback, sidechain-ducked dark tension score, heartbeat/drop/whoosh SFX)
+- Full-screen 2.5D motion compositor (`compositor.html` + multi-worker headless Chrome + FFmpeg) with YouTube Shorts UI safe-zone captions, animated hook stamps, manga SFX pops, series part badges, and retention progress bar
+- Per-episode YouTube SEO titles (mobile-safe hook placement), dynamic fandom hashtags, series playlist binge links, automated series playlists, and polarizing debate comments
 
 ---
 
@@ -10,48 +14,58 @@ Produces 9:16 vertical (`1080x1920`, `24 FPS`, `46–54s`) Marvel comic-book sty
 
 | Component | Purpose |
 | --- | --- |
-| `orchestrate.py` | Google Sheets tracker integration, Next-Part Memory, US Eastern (`America/New_York`) cap enforcement, Gemini script director (`google-genai`), YouTube upload + auto-playlist engine |
-| `voice.py` | `edge-tts` (`en-US-AndrewNeural`) word-boundary synthesis, tight silence trimming, 46–54s auto-pacing, FFmpeg broadcast voice mastering + dark cinematic bed + synced micro-SFX |
-| `assets/character_registry.json` | Canonical Earth-616 character registry with Marvel Database `fandom_page` titles, base variant fallbacks, and theme accents |
-| `assets/character_engine.mjs` | Zero-API-key 3-layer real Marvel character art engine (Local Vault -> Marvel Database MediaWiki API -> Free Open Superhero API JSON) |
-| `compositor.html` | 3-Layer 2.5D parallax HTML5 Canvas comic compositor (Ben-Day halftones, diagonal clash panels, Marvel corner-box HUD, narrator caption boxes, animated comic SFX, lower-third viral captions, and 9:16 cover thumbnail renderer) |
-| `render.mjs` | Multi-worker headless Chromium pool (`WORKERS=2`) piping JPEG frames into FFmpeg (`libx264`, `yuv420p`, `24 FPS`) muxed with `audio/mix.m4a` |
-| `scripts/get_youtube_token.py` | One-command local OAuth2 helper for generating a `GOOGLE_REFRESH_TOKEN` with `youtube.upload` + `youtube` scopes |
-| `.github/workflows/daily-shorts.yml` | US peak-hour GitHub Actions cron schedule + manual dispatch controls |
+| `orchestrate.py` | Google Sheets queue, Next-Part Memory, US Eastern (`America/New_York`) daily cap, Gemini script director (`google-genai`), series playlist & YouTube upload engine |
+| `voice.py` | `edge-tts` word-boundary synthesis, silence trimming, tight loop padding, FFmpeg broadcast voice mastering + dark tension score + synced micro-SFX |
+| `scripts/generate_anime_shots.py` | Per-shot 9:16 dark manhwa/anime scene generation (`Pollinations.ai` Flux/Turbo with coherent character visual anchors + fallback recycling) |
+| `assets/character_registry.json` | Canonical character registry with aliases, theme accents, and visual consistency descriptors |
+| `assets/character_engine.mjs` | AniList / Jikan / local cache fallback asset resolver |
+| `compositor.html` | 9:16 HTML5 Canvas anime motion compositor (safe-zone pop-in captions, animated hook stamps, speed lines, SFX pops, progress bar, cover thumbnail renderer) |
+| `render.mjs` | Multi-worker headless Chromium pool (`WORKERS=2`) piping JPEG frames into FFmpeg (`libx264`, `yuv420p`, `30 FPS`) muxed with `audio/mix.m4a` |
+| `scripts/get_youtube_token.py` | Local OAuth2 helper for generating `GOOGLE_REFRESH_TOKEN` with upload, playlist, and comment scopes |
+| `scripts/check_secrets.py` | Secret-leak guard run in CI to verify no credentials or private key files are tracked |
+| `.github/workflows/daily-shorts.yml` | US peak-hour GitHub Actions cron schedule (`schedule` + `workflow_dispatch`) |
 
 ---
 
 ## Google Sheet Schema (`Shorts Topics`)
 
-Create a Google Sheet tab named `Shorts Topics` (or customize via `SHORTS_SHEET_TAB`) with these exact 12 columns (`A:L`):
+Create a Google Sheet tab named `Shorts Topics` (or set repo variable `SHORTS_SHEET_TAB`) with columns `A:L`:
 
 | Col | Header | Example |
 | --- | --- | --- |
 | `A` | `Sr. No.` | `1` |
-| `B` | `Series Name` | `Books of Doom` |
-| `C` | `Part` | `Part 1 of 6` |
-| `D` | `Topic` | `The Cursed Childhood of Victor Von Doom` |
-| `E` | `Category` | `Origin / Villain Saga` |
-| `F` | `Year` | `2005` |
+| `B` | `Series Name` | `Global Freeze: I Created an Apocalypse Shelter` |
+| `C` | `Part` | `Part 1 of 12` |
+| `D` | `Topic` | `How Betrayal in a -70°C Ice Age Awakened Zhang Yi's Spatial Power` |
+| `E` | `Category` | `Global Freeze Saga` |
+| `F` | `Year` | `2023` |
 | `G` | `Status` | `Pending` |
-| `H` | `Notes` | `Victor witnesses Mephisto claim his mother's soul...` |
-| `I` | `Primary Characters` | `Doctor Doom, Cynthia Von Doom, Mephisto` |
+| `H` | `Notes` | `Zhang Yi is killed by neighbors he saved, then reborn 1 month early...` |
+| `I` | `Primary Characters` | `Zhang Yi, Greedy Neighbors` |
 | `J` | `YouTube_ID` | *(filled automatically)* |
 | `K` | `YouTube_URL` | *(filled automatically)* |
 | `L` | `Published_At` | *(filled automatically in EST/EDT)* |
 
 ---
 
-## Required GitHub Repository Secrets
+## Security & Public Repository Setup
+
+This repository is safe to run **publicly** on GitHub (which also unlocks unlimited free standard GitHub Actions runner minutes) as long as all credentials stay strictly inside **GitHub Repository Secrets**:
 
 Add these under **Settings -> Secrets and variables -> Actions -> Secrets**:
 
 - `GEMINI_API_KEY` — Google Gemini API key
 - `SHORTS_SHEET_ID` — Google Spreadsheet ID
-- `GOOGLE_SERVICE_ACCOUNT_JSON` — Full JSON content of your Google Service Account (with Editor access to the Sheet)
+- `GOOGLE_SERVICE_ACCOUNT_JSON` — Full JSON content of your Google Service Account (shared as Editor on your Sheet)
 - `GOOGLE_CLIENT_ID` — Google Cloud OAuth 2.0 Client ID (Desktop app)
 - `GOOGLE_CLIENT_SECRET` — Google Cloud OAuth 2.0 Client Secret
-- `GOOGLE_REFRESH_TOKEN` — Refresh token generated for the **Earth-616-Explained** YouTube channel
+- `GOOGLE_REFRESH_TOKEN` — Refresh token generated for **The Manhwa Vault** YouTube channel
+- `POLLINATIONS_API_KEY` *(optional)* — Removes the free-tier 47s cooldown between generated anime frames
+
+> **Important Security Rules:**
+> - Never commit `.env`, `client_secret*.json`, `service_account*.json`, or token files.
+> - Keep workflows triggered only by `schedule` and `workflow_dispatch` (never `pull_request_target`), so forks cannot access secrets.
+> - To enable custom thumbnails via the YouTube Data API (`thumbnails.set`), verify your YouTube channel phone number under **YouTube Studio -> Settings -> Channel -> Feature eligibility -> Intermediate features**.
 
 ### Generate `GOOGLE_REFRESH_TOKEN`
 
@@ -60,19 +74,7 @@ pip install -r requirements.txt
 python scripts/get_youtube_token.py --client-secrets client_secret.json
 ```
 
-Authorize using the Google account that owns the **Earth-616-Explained** channel, then paste the printed secrets into GitHub.
-
----
-
-## 3-Layer Zero-API-Key Character Art Resolution
-
-Characters and issue covers are resolved automatically with zero external art API keys required:
-
-1. **Layer 1 (Local Custom Art Vault):** `assets/characters/<character_key>.(png|jpg|jpeg|webp)` (plus `_2`, `_3` variants)
-2. **Layer 2 (Marvel Database MediaWiki API):** `marvel.fandom.com/api.php` (`pageimages` original portrait + Earth-616 search + comic series cover), cached in `cache/characters/` and `cache/covers/`
-3. **Layer 3 (Superhero API Fallback):** Free open `akabab.github.io/superhero-api/api/all.json` filtered strictly by Marvel publisher + canonical character name
-
-Local files take priority over remote lookups. Never substitutes a wrong Marvel character.
+Authorize using the Google account/Brand Account that owns **The Manhwa Vault**, then save the printed values into **GitHub Repository Secrets**.
 
 ---
 
@@ -81,23 +83,23 @@ Local files take priority over remote lookups. Never substitutes a wrong Marvel 
 - **Scheduled Slots (US Eastern Peak):**
   - `0 22 * * *` -> 5:00 PM EST (3:30 AM IST)
   - `30 1 * * *` -> 8:30 PM EST (7:00 AM IST)
-- **Daily Cap:** Strictly enforces `MAX_SHORTS_PER_DAY=2` based on US Eastern (`America/New_York`) date in `published.json` (skipped when `DRY_RUN=true` or `SR_NO` is explicitly set).
+- **Daily Cap:** Enforces `MAX_SHORTS_PER_DAY=2` per US Eastern (`America/New_York`) date in `published.json` (bypassed when `DRY_RUN=true` or `SR_NO` is explicitly set).
 - **Manual Workflow Dispatch Inputs:**
-  - `sr_no`: Render/publish a specific `Sr. No.` row.
-  - `privacy_status`: `public`, `unlisted`, or `private` (`private` uploads with thumbnail for live inspection without marking the Sheet row `Published`).
-  - `dry_run`: Generate script, audio, video, and thumbnail artifacts without uploading or modifying Sheet/`published.json`.
+  - `sr_no`: Render/publish an exact `Sr. No.` row.
+  - `privacy_status`: `public`, `unlisted`, or `private`.
+  - `dry_run`: Generate script, audio, video, and thumbnail artifacts without uploading or updating the Sheet.
 
 ---
 
 ## Local Verification & Offline Smoke Test
 
 ```bash
-# Install dependencies
 pip install -r requirements.txt
 npm install
 
-# Run full offline smoke test for Sr. No. 1 (Books of Doom — Part 1 of 6)
+# Run secret audit + full offline end-to-end smoke test
+python scripts/check_secrets.py
 python orchestrate.py --offline-smoke
 ```
 
-Outputs `output/short.mp4` (`1080x1920`, `24 FPS`, `46–54s`) and `output/thumbnail.jpg`.
+Outputs `output/short.mp4` (`1080x1920`, `30 FPS`) and `output/thumbnail.jpg`.

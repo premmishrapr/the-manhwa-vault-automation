@@ -1,5 +1,5 @@
 """
-Generate a YouTube OAuth2 refresh token for the Earth-616-Explained Brand Account.
+Generate a YouTube OAuth2 refresh token for The Manhwa Vault Brand Account.
 
 Usage:
 1. Using environment variables (or interactive prompt if omitted):
@@ -17,7 +17,7 @@ from pathlib import Path
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-EXPECTED_CHANNEL_NAME = "Earth-616-Explained"
+EXPECTED_CHANNEL_NAME = os.environ.get("EXPECTED_CHANNEL_NAME", "The Manhwa Vault").strip() or "The Manhwa Vault"
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube",
@@ -27,7 +27,7 @@ SCOPES = [
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Obtain an offline YouTube OAuth2 refresh token for Earth-616-Explained"
+        description="Obtain an offline YouTube OAuth2 refresh token for The Manhwa Vault"
     )
     parser.add_argument(
         "--client-secrets",

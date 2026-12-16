@@ -36,10 +36,10 @@ PRESET_MOODS = {
     "cliffhangerPanel": "chilling cliffhanger silhouette, eerie rim light, suspenseful tension",
 }
 
-FREE_COOLDOWN_SEC = 47.0
+FREE_COOLDOWN_SEC = float(os.environ.get("POLLINATIONS_COOLDOWN_SEC", "47.0") or "47.0")
 
 
-def clean_fragment(text: str, max_len: int = 100) -> str:
+def clean_fragment(text: str, max_len: int = 120) -> str:
     """Normalize text for URL-safe image generation prompts."""
     cleaned = re.sub(r"[^A-Za-z0-9\s,.'-]", " ", str(text or ""))
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.-")
@@ -49,31 +49,35 @@ def clean_fragment(text: str, max_len: int = 100) -> str:
 
 
 def build_shot_prompt(script_data: dict, shot: dict, idx: int) -> str:
-    """Compose a rich 9:16 dark anime/manhwa prompt from shot and episode metadata."""
+    """Compose a coherent 9:16 dark anime/manhwa prompt with consistent character visuals."""
     series_name = clean_fragment(str(script_data.get("series_name") or "").split(":")[0], 45)
     preset = str(shot.get("preset") or "panelAction").strip()
     mood = PRESET_MOODS.get(preset, PRESET_MOODS["panelAction"])
 
     char_meta = script_data.get("character_metadata") or {}
+    char_visuals = script_data.get("character_visuals") or {}
     char_key = str(shot.get("character_key") or "").strip()
     char_name = clean_fragment(
         (char_meta.get(char_key) or {}).get("display_name") or char_key.replace("_", " "),
         35,
     )
+    char_anchor = clean_fragment(
+        char_visuals.get(char_key) or (char_meta.get(char_key) or {}).get("visual_anchor") or "",
+        110,
+    )
+
     sec_key = str(shot.get("secondary_character_key") or "").strip()
     sec_name = clean_fragment(
         (char_meta.get(sec_key) or {}).get("display_name") or sec_key.replace("_", " "),
         35,
     )
-
-    headline = clean_fragment(shot.get("headline"), 50)
-    caption_box = clean_fragment(shot.get("caption_box"), 40)
-    lines = script_data.get("lines") or []
-    line_raw = lines[idx] if idx < len(lines) else ""
-    line_text = clean_fragment(
-        line_raw.get("text", "") if isinstance(line_raw, dict) else str(line_raw),
-        90,
+    sec_anchor = clean_fragment(
+        char_visuals.get(sec_key) or (char_meta.get(sec_key) or {}).get("visual_anchor") or "",
+        80,
     )
+
+    visual_prompt = clean_fragment(shot.get("visual_prompt"), 160)
+    headline = clean_fragment(shot.get("headline"), 45)
 
     parts = [STYLE_PREFIX, mood]
     if series_name:
@@ -82,12 +86,14 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int) -> str:
         parts.append(f"{char_name} facing {sec_name}")
     elif char_name:
         parts.append(char_name)
-    if headline:
+    if char_anchor:
+        parts.append(char_anchor)
+    if sec_anchor and preset == "characterClash":
+        parts.append(sec_anchor)
+    if visual_prompt:
+        parts.append(visual_prompt)
+    elif headline:
         parts.append(headline.lower())
-    if caption_box and caption_box.lower() != headline.lower():
-        parts.append(caption_box.lower())
-    if line_text:
-        parts.append(line_text)
 
     return ", ".join(p for p in parts if p)
 
@@ -309,6 +315,7 @@ def generate_episode_shots(
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
     shots_dir: Path = DEFAULT_SHOTS_DIR,
     allow_fallback: bool = False,
+    offline: bool = False,
 ) -> dict:
     """Generate shot_0.jpg..shot_{N-1}.jpg and update data/assets_manifest.json."""
     if not script_path.exists():
@@ -344,36 +351,41 @@ def generate_episode_shots(
         char_key = str(shot.get("character_key") or script_data.get("lead_character_key") or "protagonist").strip()
 
         print(f"[generate_anime_shots] Generating shot_{idx}.jpg (preset={shot.get('preset', 'panelAction')})...", flush=True)
-        try:
-            model_used = fetch_pollinations_shot(
-                prompt,
-                seed,
-                out_path,
-                rate_state,
-                saved_shots=saved_shots,
-                recycle_index=recycle_index,
-            )
-            if model_used.startswith("recycled:"):
-                recycle_index += 1
-            else:
-                saved_shots.append(out_path)
-        except Exception as exc:
-            donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
-            if donor is not None:
-                recycle_index += 1
-                shutil.copyfile(donor, out_path)
-                model_used = f"recycled:{donor.name}"
-                print(
-                    f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
-                    flush=True,
+        if offline:
+            accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
+            render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
+            model_used = "procedural-offline"
+        else:
+            try:
+                model_used = fetch_pollinations_shot(
+                    prompt,
+                    seed,
+                    out_path,
+                    rate_state,
+                    saved_shots=saved_shots,
+                    recycle_index=recycle_index,
                 )
-            elif allow_fallback:
-                print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
-                accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-                render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
-                model_used = "procedural-fallback"
-            else:
-                raise
+                if model_used.startswith("recycled:"):
+                    recycle_index += 1
+                else:
+                    saved_shots.append(out_path)
+            except Exception as exc:
+                donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
+                if donor is not None:
+                    recycle_index += 1
+                    shutil.copyfile(donor, out_path)
+                    model_used = f"recycled:{donor.name}"
+                    print(
+                        f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
+                        flush=True,
+                    )
+                elif allow_fallback:
+                    print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
+                    accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
+                    render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent)
+                    model_used = "procedural-fallback"
+                else:
+                    raise
 
         abs_path = str(out_path.resolve())
         print(
@@ -444,6 +456,11 @@ def main():
         action="store_true",
         help="Allow procedural dark anime backdrop fallback if Pollinations.ai is unreachable",
     )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Skip remote API calls and render procedural offline shots immediately",
+    )
     args = parser.parse_args()
 
     generate_episode_shots(
@@ -451,6 +468,7 @@ def main():
         manifest_path=Path(args.manifest),
         shots_dir=Path(args.out_dir),
         allow_fallback=bool(args.allow_fallback),
+        offline=bool(args.offline),
     )
 
 

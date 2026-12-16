@@ -1,7 +1,7 @@
 {
-  "name": "earth-616-explained-cloud",
-  "version": "1.0.0",
-  "description": "Cloud automation pipeline for Earth-616-Explained Marvel Comics YouTube Shorts",
+  "name": "the-manhwa-vault-automation",
+  "version": "2.0.0",
+  "description": "Automated cloud YouTube Shorts production pipeline for The Manhwa Vault (@ManhwaVaultDaily)",
   "private": true,
   "type": "module",
   "scripts": {
