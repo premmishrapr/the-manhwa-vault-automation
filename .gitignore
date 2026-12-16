@@ -35,6 +35,9 @@ assets/characters/*.jpeg
 assets/characters/*.webp
 !assets/character_registry.json
 !assets/character_engine.mjs
+!assets/style_refs/
+!assets/style_refs/*.jpg
+!assets/style_refs/*.png
 !assets/bgm/
 !assets/bgm/*
 

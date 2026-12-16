@@ -65,8 +65,18 @@ DEFAULT_GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-4-neon",
     "gemini-4-carbon",
+    "gemini-2.5-flash",
 ]
 RETRY_DELAYS = [5, 12, 25]
+
+ALLOWED_WEATHERS = {
+    "auto",
+    "heavyBlizzard",
+    "cyanMotes",
+    "warmDust",
+    "redAlertPulse",
+    "sparksAndSnow",
+}
 
 ALLOWED_THEMES = {
     "doom_emerald",
@@ -459,6 +469,47 @@ def select_episode_row(rows, target_sr_no=""):
     return selected_row, next_part_context
 
 
+def reset_sheet_progress(sheets_service, sheet_id, tab_name, performance_tab="Performance"):
+    """Reset all topic rows in Google Sheet back to Pending and clear published records."""
+    rows = fetch_sheet_rows(sheets_service, sheet_id, tab_name)
+    data_updates = []
+    for row in rows:
+        r_num = row["_sheet_row"]
+        data_updates.append({"range": f"'{tab_name}'!G{r_num}", "values": [["Pending"]]})
+        data_updates.append({"range": f"'{tab_name}'!J{r_num}:L{r_num}", "values": [["", "", ""]]})
+
+    if data_updates:
+        sheets_service.spreadsheets().values().batchUpdate(
+            spreadsheetId=sheet_id,
+            body={"valueInputOption": "USER_ENTERED", "data": data_updates},
+        ).execute()
+
+    try:
+        meta = sheets_service.spreadsheets().get(spreadsheetId=sheet_id).execute()
+        existing_titles = {
+            str(s.get("properties", {}).get("title") or "").strip()
+            for s in (meta.get("sheets") or [])
+        }
+        if performance_tab in existing_titles:
+            sheets_service.spreadsheets().values().clear(
+                spreadsheetId=sheet_id,
+                range=f"'{performance_tab}'!A2:Z",
+            ).execute()
+    except Exception as exc:
+        print(f"[orchestrate] WARN could not clear '{performance_tab}' tab during reset: {exc}")
+
+    PUBLISHED_PATH.write_text("[]\n", encoding="utf-8")
+    long_pub_path = ROOT_DIR / "published_long.json"
+    if long_pub_path.exists():
+        long_pub_path.write_text("[]\n", encoding="utf-8")
+
+    print(
+        f"[orchestrate] Reset {len(rows)} row(s) in '{tab_name}' -> Pending and cleared published.json.",
+        flush=True,
+    )
+    return len(rows)
+
+
 def update_sheet_published(sheets_service, sheet_id, tab_name, row_number, video_id, video_url, published_at_est):
     sheets_service.spreadsheets().values().batchUpdate(
         spreadsheetId=sheet_id,
@@ -529,7 +580,7 @@ You may ONLY select `character_key` and optional `secondary_character_key` from 
 NEVER output any character key outside this list!
 
 VIRAL RETENTION & PSYCHOLOGY RULES (MANDATORY):
-1. **Length & Pacing:** Output EXACTLY 8 to 10 punchy spoken lines in `lines`, totaling 75 to 100 words total (29 to 37 seconds when spoken briskly; max 10-12 words per line). Zero filler, zero slow buildup, zero passive Wikipedia-style narration.
+1. **Length & Pacing:** Output EXACTLY 8 to 10 punchy spoken lines in `lines`, totaling 75 to 105 words total (30 to 38 seconds when spoken briskly; max 10-14 words per line). Write temperatures and big numbers naturally as spoken words (e.g., "minus seventy", "ten billion") so voiceover reads cleanly. Zero filler, zero slow buildup, zero passive Wikipedia-style narration.
 2. **STAGE 1 — Ruthless Scroll-Stopper Hook (Line 0, 0-2s):**
   - MUST name "{lead_display}" or the iconic series within the FIRST 4 WORDS.
   - Open mid-crisis with concrete stakes, brutal betrayal, or shocking numbers (e.g., "Zhang Yi froze to death saving his neighbors—then woke up thirty days early.").
@@ -552,9 +603,11 @@ VIRAL RETENTION & PSYCHOLOGY RULES (MANDATORY):
   - `character_key`: MUST be from the allowed list above
   - `secondary_character_key`: optional string from the allowed list above (use only for `characterClash` when two distinct allowed characters are present)
   - `caption_box`: short uppercase beat badge (2-4 words, e.g., "30 DAYS BEFORE", "THE TRAP SPRINGS")
+  - `hud_tag`: short uppercase top-left scene tag (e.g., "TIMELINE 01 • BETRAYAL", "CAM 04 • EXTERIOR FEED", "ARMOR GRADE • TITANIUM")
+  - `weather`: atmospheric FX overlay from ["auto", "heavyBlizzard", "cyanMotes", "warmDust", "redAlertPulse", "sparksAndSnow"]
   - `sfx_word`: optional sharp anime/manhwa SFX on impact beats (e.g., "ARISE!", "FREEZE!", "SLASH!", "CRACK!", "BOOM!") or ""
   - `headline`: punchy uppercase panel headline (MAX 36 chars)
-  - `visual_prompt`: concrete 12-22 word visual scene description for AI anime art (camera angle, character pose, facial emotion, environment, dramatic lighting; NO text, NO narration prose!)
+  - `visual_prompt`: concrete 14-26 word visual scene direction for clean cel-shaded Korean manhwa / anime illustration (camera angle, character pose, facial emotion, outfit, lighting contrast, environment props; strictly NO comic panels, NO split screen, NO text)
   - `issue_tag`: format "{row['Series Name'].upper()} • {row['Year'] or 'MANHWA VAULT'}"
 11. `thumbnail_hook`: 3 to 4 bold uppercase words for the opening shock frame / cover (e.g., "100 MOB VS BUNKER").
 12. `youtube_title`: High-CTR curiosity title UNDER 70 chars total! Put the punchy hook in the FIRST 45 chars, then `(Part {part_num}) #shorts` at the end.
@@ -578,6 +631,8 @@ Return ONLY valid JSON matching this exact top-level schema:
       "character_key": "{allowed_keys[0]}",
       "secondary_character_key": null,
       "caption_box": "...",
+      "hud_tag": "TIMELINE 01 • BETRAYAL",
+      "weather": "auto",
       "sfx_word": "CRACK!",
       "headline": "...",
       "visual_prompt": "low angle dramatic anime close-up of ...",
@@ -845,6 +900,11 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
         if not caption_box:
             caption_box = fallback["shots"][idx % len(fallback["shots"])]["caption_box"]
 
+        hud_tag = str(src.get("hud_tag") or caption_box).strip().upper()[:38]
+        weather = str(src.get("weather") or "auto").strip()
+        if weather not in ALLOWED_WEATHERS:
+            weather = "auto"
+
         sfx_word = str(src.get("sfx_word") or "").strip().upper()
         headline = str(src.get("headline") or row["Topic"] or series_upper).strip().upper()[:36]
         visual_prompt = str(src.get("visual_prompt") or "").strip()
@@ -858,9 +918,11 @@ def sanitize_and_validate_script(raw_script, row, allowed_keys, character_metada
             "character_key": char_key,
             "secondary_character_key": sec_key,
             "caption_box": caption_box[:40],
+            "hud_tag": hud_tag,
+            "weather": weather,
             "sfx_word": sfx_word[:14],
             "headline": headline,
-            "visual_prompt": visual_prompt[:220],
+            "visual_prompt": visual_prompt[:240],
             "issue_tag": issue_tag,
         })
 
@@ -1270,6 +1332,16 @@ def main():
     parser.add_argument("--synthetic", action="store_true", help="Use offline synthetic TTS audio")
     parser.add_argument("--allow-placeholder", action="store_true", help="Allow Layer 3 offline test cards")
     parser.add_argument(
+        "--reset-sheet",
+        action="store_true",
+        help="Reset all Google Sheet rows to Pending and clear published.json before running",
+    )
+    parser.add_argument(
+        "--reset-only",
+        action="store_true",
+        help="Only reset Google Sheet rows & published.json, then exit without generating video",
+    )
+    parser.add_argument(
         "--offline-smoke",
         action="store_true",
         help="Run full offline smoke test for Sr. No. 1 (Global Freeze — Part 1 of 12)",
@@ -1277,6 +1349,7 @@ def main():
     args = parser.parse_args()
 
     dry_run = bool(args.dry_run or args.offline_smoke or is_truthy(os.environ.get("DRY_RUN", "false")))
+    reset_sheet = bool(args.reset_sheet or args.reset_only or is_truthy(os.environ.get("RESET_SHEET", "false")))
     synthetic_voice = bool(args.synthetic or args.offline_smoke or is_truthy(os.environ.get("SYNTHETIC_VOICE", "false")))
     allow_placeholder = bool(args.allow_placeholder or args.offline_smoke)
     sr_no = str(args.sr_no or "").strip()
@@ -1287,7 +1360,7 @@ def main():
 
     max_per_day = int(os.environ.get("MAX_SHORTS_PER_DAY", "2"))
 
-    if not dry_run and not sr_no:
+    if not dry_run and not sr_no and not reset_sheet:
         records = load_published_records()
         today_count, today_est = count_uploads_today_est(records)
         if today_count >= max_per_day:
@@ -1310,6 +1383,13 @@ def main():
             raise RuntimeError("Missing SHORTS_SHEET_ID environment variable")
 
         sheets_service = build_sheets_service()
+        if reset_sheet:
+            perf_tab = os.environ.get("PERFORMANCE_SHEET_TAB", "Performance").strip() or "Performance"
+            reset_sheet_progress(sheets_service, sheet_id, sheet_tab, performance_tab=perf_tab)
+            if args.reset_only:
+                print("[orchestrate] --reset-only complete; exiting cleanly.")
+                return
+
         rows = fetch_sheet_rows(sheets_service, sheet_id, sheet_tab)
         row, next_part_context = select_episode_row(rows, target_sr_no=sr_no)
         if not row:

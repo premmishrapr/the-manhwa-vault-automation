@@ -1,4 +1,4 @@
-"""Generate per-shot 9:16 dark anime/manhwa illustrations via Pollinations.ai."""
+"""Generate character-consistent 9:16 / 16:9 anime & manhwa illustrations via Gemini Native Image Gen (with Pollinations fallback)."""
 
 import argparse
 import hashlib
@@ -20,28 +20,36 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_SCRIPT_PATH = ROOT_DIR / "data" / "script.json"
 DEFAULT_MANIFEST_PATH = ROOT_DIR / "data" / "assets_manifest.json"
 DEFAULT_SHOTS_DIR = ROOT_DIR / "cache" / "episode_shots"
+STYLE_REFS_DIR = ROOT_DIR / "assets" / "style_refs"
+
+DEFAULT_GEMINI_IMAGE_MODELS = [
+    "gemini-3.1-flash-image-preview",
+    "gemini-2.5-flash-image",
+    "gemini-3-pro-image-preview",
+]
 
 STYLE_PREFIX = (
-    "dark korean manhwa anime style, cinematic lighting, dramatic shadows, "
-    "detailed anime character, high contrast, vertical 9:16, "
-    "single full-bleed key visual, borderless, no text, no watermark"
+    "modern clean cel-shaded korean manhwa anime keyframe illustration, crisp black ink linework, "
+    "dramatic cinematic lighting, detailed expressive anime character, rich environmental depth, "
+    "vertical 9:16, single full-bleed unified scene, no comic panels, no split screen, "
+    "no speech bubbles, no text, no captions, no watermark"
 )
 
 PRESET_MOODS = {
-    "comicSplash": "dramatic anime key visual, intense glowing eyes, dynamic low angle",
+    "comicSplash": "dramatic anime key visual, intense expressive eyes, dynamic low angle",
     "originFlashback": "moody cold flashback scene, icy shadows, tragic anime atmosphere",
-    "panelAction": "cinematic anime action frame, sharp motion rim lighting, dark atmosphere",
-    "characterClash": "intense anime standoff, rival energy clash, dramatic confrontation",
-    "cosmicReveal": "ominous power awakening, glowing supernatural aura, dark fantasy sky",
-    "cliffhangerPanel": "chilling cliffhanger silhouette, eerie rim light, suspenseful tension",
+    "panelAction": "cinematic anime action frame, sharp motion rim lighting, high stakes tension",
+    "characterClash": "intense anime standoff, tense rival confrontation, dramatic rim light",
+    "cosmicReveal": "supernatural power awakening, glowing cyan energy vortex, dramatic contrast",
+    "cliffhangerPanel": "chilling cliffhanger portrait, half-lit warm vs cold rim glow, calculating gaze",
 }
 
 FREE_COOLDOWN_SEC = float(os.environ.get("POLLINATIONS_COOLDOWN_SEC", "47.0") or "47.0")
 
 
-def clean_fragment(text: str, max_len: int = 120) -> str:
-    """Normalize text for URL-safe image generation prompts."""
-    cleaned = re.sub(r"[^A-Za-z0-9\s,.'-]", " ", str(text or ""))
+def clean_fragment(text: str, max_len: int = 160) -> str:
+    """Normalize text for prompt composition."""
+    cleaned = re.sub(r"[^A-Za-z0-9\s,.:'°\-]", " ", str(text or ""))
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.-")
     if len(cleaned) > max_len:
         cleaned = cleaned[:max_len].rsplit(" ", 1)[0].strip(" ,.-")
@@ -63,7 +71,7 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080
     )
     char_anchor = clean_fragment(
         char_visuals.get(char_key) or (char_meta.get(char_key) or {}).get("visual_anchor") or "",
-        110,
+        150,
     )
 
     sec_key = str(shot.get("secondary_character_key") or "").strip()
@@ -73,10 +81,10 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080
     )
     sec_anchor = clean_fragment(
         char_visuals.get(sec_key) or (char_meta.get(sec_key) or {}).get("visual_anchor") or "",
-        80,
+        100,
     )
 
-    visual_prompt = clean_fragment(shot.get("visual_prompt"), 160)
+    visual_prompt = clean_fragment(shot.get("visual_prompt"), 220)
     headline = clean_fragment(shot.get("headline"), 45)
 
     style_prefix = (
@@ -88,7 +96,7 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080
     if series_name:
         parts.append(series_name)
     if char_name and sec_name and preset == "characterClash":
-        parts.append(f"{char_name} facing {sec_name}")
+        parts.append(f"{char_name} confronting {sec_name}")
     elif char_name:
         parts.append(char_name)
     if char_anchor:
@@ -101,6 +109,42 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080
         parts.append(headline.lower())
 
     return ", ".join(p for p in parts if p)
+
+
+def build_gemini_shot_prompt(
+    script_data: dict,
+    shot: dict,
+    idx: int,
+    width: int,
+    height: int,
+    has_ref: bool,
+) -> str:
+    """Build a crisp scene direction prompt for Gemini native image generation."""
+    base_prompt = build_shot_prompt(script_data, shot, idx, width=width, height=height)
+    aspect_label = "16:9 widescreen cinematic" if width > height else "9:16 vertical portrait"
+    lines = script_data.get("lines") or []
+    line_raw = lines[idx] if idx < len(lines) else ""
+    line_text = clean_fragment(
+        line_raw.get("text", "") if isinstance(line_raw, dict) else str(line_raw),
+        140,
+    )
+
+    ref_clause = (
+        "CRITICAL REFERENCE CONSISTENCY: Match the exact character face, hair, dark ink linework, "
+        "proportions, and clean cel-shaded Korean manhwa art style of the attached reference image. "
+        "Adapt only the camera angle, pose, expression, outfit details (if flashback/outdoor), and environment to depict the scene below.\n"
+        if has_ref
+        else ""
+    )
+
+    return (
+        f"Generate a {aspect_label} full-bleed anime/manhwa keyframe illustration.\n"
+        f"{ref_clause}"
+        f"Scene direction: {base_prompt}.\n"
+        + (f"Narrative beat context: {line_text}.\n" if line_text else "")
+        + "Output strictly a single unified illustration with clean edges — NO comic panels, NO split frames, "
+        "NO speech bubbles, NO text overlays, and NO watermarks."
+    )
 
 
 def detect_image_format(data: bytes) -> str | None:
@@ -116,20 +160,17 @@ def detect_image_format(data: bytes) -> str | None:
     return None
 
 
-def save_as_jpeg(raw_bytes: bytes, fmt: str, out_path: Path) -> None:
-    """Persist downloaded image bytes as a valid JPEG file."""
+def save_as_jpeg(raw_bytes: bytes, fmt: str, out_path: Path, width: int = 1080, height: int = 1920) -> None:
+    """Persist image bytes normalized to exact target JPEG dimensions."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if fmt == "jpg":
-        out_path.write_bytes(raw_bytes)
-        return
-
     with tempfile.NamedTemporaryFile(suffix=f".{fmt}", delete=False) as tmp:
         tmp.write(raw_bytes)
         tmp_path = Path(tmp.name)
 
     try:
+        vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
         proc = subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path), "-frames:v", "1", "-q:v", "2", str(out_path)],
+            ["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path), "-vf", vf, "-frames:v", "1", "-q:v", "2", str(out_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -181,6 +222,107 @@ def render_fallback_anime_card_jpeg(
     )
     if proc.returncode != 0:
         raise RuntimeError(f"Fallback JPEG generation failed for shot {shot_idx} ({label}): {proc.stderr.strip()}")
+
+
+def find_curated_style_ref(char_key: str) -> Path | None:
+    """Locate a committed character style reference image under assets/style_refs/."""
+    if not STYLE_REFS_DIR.exists() or not char_key:
+        return None
+    key_low = str(char_key).strip().lower()
+    for ext in (".jpg", ".jpeg", ".png", ".webp"):
+        cand = STYLE_REFS_DIR / f"{key_low}{ext}"
+        if cand.is_file() and cand.stat().st_size > 2048:
+            return cand
+    return None
+
+
+def _image_mime_for_path(p: Path) -> str:
+    ext = p.suffix.lower()
+    if ext == ".png":
+        return "image/png"
+    if ext == ".webp":
+        return "image/webp"
+    return "image/jpeg"
+
+
+def generate_gemini_shot(
+    client,
+    types_mod,
+    prompt: str,
+    out_path: Path,
+    width: int,
+    height: int,
+    ref_path: Path | None = None,
+    models: list[str] | None = None,
+) -> str:
+    """Generate a character-consistent anime/manhwa image via Gemini native image models."""
+    model_list = models or list(DEFAULT_GEMINI_IMAGE_MODELS)
+    aspect_ratio = "16:9" if width > height else "9:16"
+
+    contents = []
+    if ref_path and ref_path.is_file() and ref_path.stat().st_size > 2048:
+        contents.append(
+            types_mod.Part.from_bytes(
+                data=ref_path.read_bytes(),
+                mime_type=_image_mime_for_path(ref_path),
+            )
+        )
+    contents.append(prompt)
+
+    last_err = None
+    for model_name in model_list:
+        for attempt in range(1, 3):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types_mod.GenerateContentConfig(
+                        response_modalities=["IMAGE"],
+                        image_config=types_mod.ImageConfig(aspect_ratio=aspect_ratio),
+                    ),
+                )
+                img_bytes = None
+                for part in (getattr(response, "parts", None) or []):
+                    inline = getattr(part, "inline_data", None)
+                    if inline is not None and getattr(inline, "data", None):
+                        img_bytes = bytes(inline.data)
+                        break
+
+                if not img_bytes:
+                    candidates = getattr(response, "candidates", None) or []
+                    for cand in candidates:
+                        c_parts = getattr(getattr(cand, "content", None), "parts", None) or []
+                        for part in c_parts:
+                            inline = getattr(part, "inline_data", None)
+                            if inline is not None and getattr(inline, "data", None):
+                                img_bytes = bytes(inline.data)
+                                break
+                        if img_bytes:
+                            break
+
+                if not img_bytes:
+                    raise RuntimeError("Gemini response contained no inline image payload")
+
+                fmt = detect_image_format(img_bytes) or "png"
+                save_as_jpeg(img_bytes, fmt, out_path, width=width, height=height)
+                return f"gemini:{model_name}"
+            except Exception as exc:
+                last_err = exc
+                err_up = str(exc).upper()
+                if "404" in err_up or "NOT_FOUND" in err_up:
+                    print(f"[generate_anime_shots] Gemini image model {model_name} unavailable (404); trying next.", flush=True)
+                    break
+                if any(tok in err_up for tok in ("400", "INVALID_ARGUMENT")) and ref_path is not None and attempt == 1:
+                    # Retry without reference part if model rejects image-to-image input
+                    contents = [prompt]
+                    continue
+                if attempt < 2 and any(tok in err_up for tok in ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "TIMEOUT")):
+                    time.sleep(5.0 * attempt)
+                    continue
+                print(f"[generate_anime_shots] WARN Gemini {model_name} ({out_path.name}, attempt {attempt}): {exc}", flush=True)
+                break
+
+    raise RuntimeError(f"All Gemini image models failed for {out_path.name}: {last_err}")
 
 
 def _parse_retry_after(err: urllib.error.HTTPError) -> float:
@@ -281,7 +423,7 @@ def fetch_pollinations_shot(
                 fmt = detect_image_format(data)
                 if not fmt:
                     raise RuntimeError(f"Non-image payload ({len(data)} bytes)")
-                save_as_jpeg(data, fmt, out_path)
+                save_as_jpeg(data, fmt, out_path, width=width, height=height)
                 rate_state["next_ts"] = time.monotonic() + FREE_COOLDOWN_SEC
                 return model
             except urllib.error.HTTPError as exc:
@@ -356,11 +498,35 @@ def generate_episode_shots(
     seed_base_src = f"{script_data.get('sr_no', '')}|{series_name}|{script_data.get('part', '')}"
     seed_base = int(hashlib.sha256(seed_base_src.encode("utf-8")).hexdigest()[:8], 16) % 1_000_000
 
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    image_backend = os.environ.get("IMAGE_BACKEND", "auto").strip().lower()
+    use_gemini = bool(gemini_key) and not offline and image_backend != "pollinations"
+
+    gemini_client = None
+    genai_types = None
+    gemini_image_models = []
+    if use_gemini:
+        try:
+            from google import genai
+            from google.genai import types as genai_types_mod
+
+            gemini_client = genai.Client(api_key=gemini_key)
+            genai_types = genai_types_mod
+            raw_models = os.environ.get("GEMINI_IMAGE_MODELS", "").strip()
+            gemini_image_models = [m.strip() for m in raw_models.split(",") if m.strip()] if raw_models else list(DEFAULT_GEMINI_IMAGE_MODELS)
+            print(f"[generate_anime_shots] Gemini native image engine active ({gemini_image_models[0]}).", flush=True)
+        except Exception as exc:
+            print(f"[generate_anime_shots] WARN could not initialize google-genai image client ({exc}); using fallback.", flush=True)
+            use_gemini = False
+
     shot_scenes = []
     char_shot_paths = {}
+    char_ref_anchor = {}
+    episode_style_ref: Path | None = None
     saved_shots = []
     recycle_index = 0
     rate_state = {"next_ts": 0.0}
+    gemini_disabled_for_run = False
 
     for idx, shot in enumerate(shots):
         prompt = build_shot_prompt(script_data, shot, idx, width=width, height=height)
@@ -369,43 +535,72 @@ def generate_episode_shots(
         char_key = str(shot.get("character_key") or script_data.get("lead_character_key") or "protagonist").strip()
 
         print(f"[generate_anime_shots] Generating shot_{idx}.jpg (preset={shot.get('preset', 'panelAction')})...", flush=True)
+        model_used = None
         if offline:
             accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
             render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
             model_used = "procedural-offline"
         else:
-            try:
-                model_used = fetch_pollinations_shot(
-                    prompt,
-                    seed,
-                    out_path,
-                    rate_state,
-                    width=width,
-                    height=height,
-                    saved_shots=saved_shots,
-                    recycle_index=recycle_index,
+            if use_gemini and not gemini_disabled_for_run and gemini_client is not None:
+                ref_path = char_ref_anchor.get(char_key) or find_curated_style_ref(char_key) or episode_style_ref
+                gemini_prompt = build_gemini_shot_prompt(
+                    script_data, shot, idx, width=width, height=height, has_ref=bool(ref_path)
                 )
-                if model_used.startswith("recycled:"):
-                    recycle_index += 1
-                else:
-                    saved_shots.append(out_path)
-            except Exception as exc:
-                donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
-                if donor is not None:
-                    recycle_index += 1
-                    shutil.copyfile(donor, out_path)
-                    model_used = f"recycled:{donor.name}"
-                    print(
-                        f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
-                        flush=True,
+                try:
+                    model_used = generate_gemini_shot(
+                        client=gemini_client,
+                        types_mod=genai_types,
+                        prompt=gemini_prompt,
+                        out_path=out_path,
+                        width=width,
+                        height=height,
+                        ref_path=ref_path,
+                        models=gemini_image_models,
                     )
-                elif allow_fallback:
-                    print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
-                    accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-                    render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
-                    model_used = "procedural-fallback"
-                else:
-                    raise
+                    saved_shots.append(out_path)
+                    char_ref_anchor.setdefault(char_key, out_path)
+                    if episode_style_ref is None:
+                        episode_style_ref = out_path
+                    if idx < len(shots) - 1:
+                        time.sleep(1.2)
+                except Exception as exc:
+                    print(f"[generate_anime_shots] WARN Gemini shot_{idx} failed ({exc}); falling back to Pollinations.", flush=True)
+                    if idx == 0:
+                        gemini_disabled_for_run = True
+
+            if model_used is None:
+                try:
+                    model_used = fetch_pollinations_shot(
+                        prompt,
+                        seed,
+                        out_path,
+                        rate_state,
+                        width=width,
+                        height=height,
+                        saved_shots=saved_shots,
+                        recycle_index=recycle_index,
+                    )
+                    if model_used.startswith("recycled:"):
+                        recycle_index += 1
+                    else:
+                        saved_shots.append(out_path)
+                except Exception as exc:
+                    donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
+                    if donor is not None:
+                        recycle_index += 1
+                        shutil.copyfile(donor, out_path)
+                        model_used = f"recycled:{donor.name}"
+                        print(
+                            f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
+                            flush=True,
+                        )
+                    elif allow_fallback:
+                        print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
+                        accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
+                        render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
+                        model_used = "procedural-fallback"
+                    else:
+                        raise
 
         abs_path = str(out_path.resolve())
         print(
@@ -429,7 +624,6 @@ def generate_episode_shots(
         except Exception:
             existing_manifest = {}
 
-    # Build clean character entries backed ONLY by freshly generated shot images (never assets/characters/)
     characters = {}
     all_shot_paths = [s["image_path"] for s in shot_scenes]
     keys_needed = list(dict.fromkeys([
@@ -445,7 +639,7 @@ def generate_episode_shots(
             "character_key": c_key,
             "display_name": meta.get("display_name") or c_key.replace("_", " ").title(),
             "accent_color": meta.get("accent_color") or "#38BDF8",
-            "source_layer": "pollinations_episode_shots",
+            "source_layer": "episode_shots",
             "primary_path": paths[0],
             "variant_paths": paths,
         }
@@ -455,7 +649,7 @@ def generate_episode_shots(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "series_name": series_name,
         "cover_path": all_shot_paths[0],
-        "cover_source": "pollinations_shot_0",
+        "cover_source": f"{shot_scenes[0]['model']}_shot_0",
         "characters": characters,
         "shot_scenes": shot_scenes,
     }
@@ -467,14 +661,14 @@ def generate_episode_shots(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate per-shot 9:16 anime illustrations via Pollinations.ai")
+    parser = argparse.ArgumentParser(description="Generate character-consistent anime/manhwa illustrations")
     parser.add_argument("--script", default=str(DEFAULT_SCRIPT_PATH), help="Path to data/script.json")
     parser.add_argument("--manifest", default=str(DEFAULT_MANIFEST_PATH), help="Path to data/assets_manifest.json")
     parser.add_argument("--out-dir", default=str(DEFAULT_SHOTS_DIR), help="Directory for cache/episode_shots")
     parser.add_argument(
         "--allow-fallback",
         action="store_true",
-        help="Allow procedural dark anime backdrop fallback if Pollinations.ai is unreachable",
+        help="Allow procedural dark anime backdrop fallback if image endpoints are unreachable",
     )
     parser.add_argument(
         "--offline",

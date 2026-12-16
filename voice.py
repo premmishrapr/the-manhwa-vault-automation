@@ -148,20 +148,21 @@ async def synthesize_line_resilient(text, temp_dir, idx, voice, rate, pitch, tar
     raw_mp3 = temp_dir / f"raw_{idx}.mp3"
     voices_to_try = [voice] + [v for v in BACKUP_EDGE_VOICES if v != voice]
 
-    # Tier 1: edge-tts with retries and backup voices
+    # Tier 1: edge-tts with strong primary-voice retries before switching voice
     last_err = None
-    for v_name in voices_to_try[:2]:
-        for attempt in range(1, 3):
+    for v_idx, v_name in enumerate(voices_to_try[:2]):
+        max_attempts = 4 if v_idx == 0 else 2
+        for attempt in range(1, max_attempts + 1):
             try:
                 words = await asyncio.wait_for(
                     synthesize_line_edge_tts_once(text, raw_mp3, v_name, rate, pitch),
-                    timeout=25.0,
+                    timeout=30.0,
                 )
                 return raw_mp3, words, f"edge-tts:{v_name}"
             except Exception as exc:
                 last_err = exc
                 print(
-                    f"[voice.py] WARN line {idx} edge-tts ({v_name}, attempt {attempt}) failed: {exc}",
+                    f"[voice.py] WARN line {idx} edge-tts ({v_name}, attempt {attempt}/{max_attempts}) failed: {exc}",
                     flush=True,
                 )
                 await asyncio.sleep(1.5 * attempt)
@@ -757,6 +758,7 @@ async def build_voiceover_and_mix(
         target_dur_ref = TARGET_DURATION if not is_long_form else max(180.0, total_words * 0.42)
         synthetic_word_dur = (target_dur_ref - 0.85) / max(1, total_words)
 
+        active_voice = voice
         for idx, line_text in enumerate(lines):
             text = str(line_text).strip()
             trimmed_wav = temp_dir / f"trimmed_{idx}.wav"
@@ -768,8 +770,10 @@ async def build_voiceover_and_mix(
                 engines_used.add("synthetic-offline")
             else:
                 raw_audio, raw_words, engine_name = await synthesize_line_resilient(
-                    text, temp_dir, idx, voice, rate, pitch, target_dur
+                    text, temp_dir, idx, active_voice, rate, pitch, target_dur
                 )
+                if engine_name.startswith("edge-tts:"):
+                    active_voice = engine_name.split(":", 1)[1]
                 engines_used.add(engine_name)
                 dur, words = trim_line_audio_and_align_words(raw_audio, trimmed_wav, raw_words, text)
 
