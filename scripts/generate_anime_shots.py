@@ -111,6 +111,48 @@ def build_shot_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080
     return ", ".join(p for p in parts if p)
 
 
+def build_pollinations_prompt(script_data: dict, shot: dict, idx: int, width: int = 1080, height: int = 1920) -> str:
+    """Compose a concise, scene-first prompt tailored for Flux / Z-Image / Sana models."""
+    preset = str(shot.get("preset") or "panelAction").strip()
+    char_meta = script_data.get("character_metadata") or {}
+    char_visuals = script_data.get("character_visuals") or {}
+    char_key = str(shot.get("character_key") or "").strip()
+    char_name = clean_fragment(
+        (char_meta.get(char_key) or {}).get("display_name") or char_key.replace("_", " "),
+        35,
+    )
+    char_anchor = clean_fragment(
+        char_visuals.get(char_key) or (char_meta.get(char_key) or {}).get("visual_anchor") or "",
+        110,
+    )
+    visual_prompt = clean_fragment(shot.get("visual_prompt"), 170)
+    headline = clean_fragment(shot.get("headline"), 45)
+    mood_short = clean_fragment(PRESET_MOODS.get(preset, PRESET_MOODS["panelAction"]), 65)
+    framing = "widescreen 16:9 cinematic scene" if width > height else "vertical 9:16 single full-bleed scene"
+
+    # Put explicit character gender/appearance and action FIRST; avoid negative words ("no split screen")
+    # which diffusion models misinterpret and render literally.
+    subject = visual_prompt or headline.lower() or mood_short
+    anchor_low = char_anchor.lower()
+    is_male = any(tok in anchor_low for tok in ("man", "boy", "male", "guy", "king", "warrior")) or "zhang" in char_key.lower()
+    is_crowd = any(tok in anchor_low for tok in ("crowd", "neighbors", "mob", "soldiers", "army"))
+    subject_tag = (
+        f"crowd scene, {char_name}"
+        if is_crowd
+        else (f"1boy, solo young man, {char_name}" if is_male else char_name)
+    )
+    parts = [
+        "Korean manhwa webtoon keyframe illustration, clean cel-shaded anime art, crisp black ink linework",
+        framing,
+        subject_tag,
+        char_anchor,
+        subject,
+        mood_short,
+        "dramatic cinematic lighting, rich environmental depth",
+    ]
+    return ", ".join(p for p in parts if p)
+
+
 def build_gemini_shot_prompt(
     script_data: dict,
     shot: dict,
@@ -389,31 +431,40 @@ def fetch_pollinations_shot(
     saved_shots: list[Path] | None = None,
     recycle_index: int = 0,
 ) -> str:
-    """Download an anime frame from Pollinations.ai (flux with turbo fallback)."""
+    """Download an anime frame from Pollinations (gen.pollinations.ai when key present, legacy fallback)."""
     encoded = urllib.parse.quote(prompt, safe="")
-    models_and_retries = [
-        ("flux", 3, timeout_sec),
-        ("turbo", 3, max(45, timeout_sec - 15)),
-    ]
+    api_key = os.environ.get("POLLINATIONS_API_KEY", "").strip()
+    has_api_key = bool(api_key)
+
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) TheManhwaVault/2.0",
         "Accept": "image/jpeg,image/png,image/webp,image/*,*/*;q=0.8",
     }
-    api_key = os.environ.get("POLLINATIONS_API_KEY", "").strip()
-    has_api_key = bool(api_key)
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
+    # gen.pollinations.ai supports modern free models (zimage, flux-2-flex, flux.1.1-pro, flux) with API key;
+    # legacy image.pollinations.ai only hosts sana and ignores model=flux.
+    attempts_plan = []
+    if has_api_key:
+        attempts_plan.extend([
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec),
+        ])
+    attempts_plan.extend([
+        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 2, max(45, timeout_sec - 15)),
+    ])
+
     last_err = None
-    for model, attempts, t_out in models_and_retries:
+    for url_tpl, model, attempts, t_out in attempts_plan:
         for attempt in range(1, attempts + 1):
             _wait_cooldown(rate_state, has_api_key)
-            url = (
-                f"https://image.pollinations.ai/prompt/{encoded}"
-                f"?width={width}&height={height}&model={model}&nologo=true&seed={seed}"
-            )
+            url = url_tpl.format(encoded=encoded, w=width, h=height, m=urllib.parse.quote(model, safe=""), s=seed)
             req = urllib.request.Request(url, headers=headers)
-            rate_state["next_ts"] = time.monotonic() + FREE_COOLDOWN_SEC
+            cooldown = 3.0 if has_api_key else FREE_COOLDOWN_SEC
+            rate_state["next_ts"] = time.monotonic() + cooldown
             try:
                 with urllib.request.urlopen(req, timeout=t_out) as resp:
                     status = getattr(resp, "status", 200)
@@ -424,8 +475,8 @@ def fetch_pollinations_shot(
                 if not fmt:
                     raise RuntimeError(f"Non-image payload ({len(data)} bytes)")
                 save_as_jpeg(data, fmt, out_path, width=width, height=height)
-                rate_state["next_ts"] = time.monotonic() + FREE_COOLDOWN_SEC
-                return model
+                rate_state["next_ts"] = time.monotonic() + cooldown
+                return f"pollinations:{model}"
             except urllib.error.HTTPError as exc:
                 last_err = exc
                 if exc.code in (402, 429):
@@ -581,9 +632,10 @@ def generate_episode_shots(
                         gemini_disabled_for_run = True
 
             if model_used is None:
+                pollinations_prompt = build_pollinations_prompt(script_data, shot, idx, width=width, height=height)
                 try:
                     model_used = fetch_pollinations_shot(
-                        prompt,
+                        pollinations_prompt,
                         seed,
                         out_path,
                         rate_state,

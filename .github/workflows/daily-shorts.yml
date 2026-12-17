@@ -103,7 +103,7 @@ jobs:
           SHORTS_SHEET_TAB: ${{ vars.SHORTS_SHEET_TAB || 'Shorts Topics' }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS || 'gemini-3.8-flash,gemini-4-hydrogen,gemini-3.1-pro-preview,gemini-3.5-flash-lite,gemini-4-neon,gemini-4-carbon,gemini-2.5-flash' }}
           GEMINI_IMAGE_MODELS: ${{ vars.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image-preview,gemini-2.5-flash-image,gemini-3-pro-image-preview' }}
-          REQUIRE_GEMINI_IMAGES: "true"
+          REQUIRE_GEMINI_IMAGES: "false"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
           SHORTS_SHEET_ID: ${{ secrets.SHORTS_SHEET_ID }}
