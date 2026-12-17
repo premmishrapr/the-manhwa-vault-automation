@@ -10,11 +10,11 @@
     "playlist_id": "PLQE4tGdAqZ74",
     "published_at_est": "2026-12-16T03:06:30.577773-05:00",
     "published_at_ist": "2026-12-16T13:36:30.577781+05:30",
-    "views": 7,
+    "views": 18,
     "likes": 0,
     "comments": 1,
-    "engagement_pct": 14.29,
-    "stats_updated_at_est": "2026-12-16 07:58:34 EST"
+    "engagement_pct": 5.56,
+    "stats_updated_at_est": "2026-12-17 07:56:25 EST"
   },
   {
     "sr_no": "2",
@@ -26,6 +26,11 @@
     "privacy_status": "public",
     "playlist_id": "PLQE4tGdAqZ74",
     "published_at_est": "2026-12-16T17:39:11.608625-05:00",
-    "published_at_ist": "2026-12-17T04:09:11.608634+05:30"
+    "published_at_ist": "2026-12-17T04:09:11.608634+05:30",
+    "views": 15,
+    "likes": 1,
+    "comments": 1,
+    "engagement_pct": 13.33,
+    "stats_updated_at_est": "2026-12-17 07:56:25 EST"
   }
 ]
