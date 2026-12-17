@@ -36,12 +36,12 @@ STYLE_PREFIX = (
 )
 
 PRESET_MOODS = {
-    "comicSplash": "dramatic anime key visual, intense expressive eyes, dynamic low angle",
+    "comicSplash": "dramatic anime key visual, dynamic low angle, rich atmospheric background",
     "originFlashback": "moody cold flashback scene, icy shadows, tragic anime atmosphere",
     "panelAction": "cinematic anime action frame, sharp motion rim lighting, high stakes tension",
     "characterClash": "intense anime standoff, tense rival confrontation, dramatic rim light",
     "cosmicReveal": "supernatural power awakening, glowing cyan energy vortex, dramatic contrast",
-    "cliffhangerPanel": "chilling cliffhanger portrait, half-lit warm vs cold rim glow, calculating gaze",
+    "cliffhangerPanel": "chilling cliffhanger cinematic shot, half-lit warm vs cold rim glow, tense atmosphere",
 }
 
 FREE_COOLDOWN_SEC = float(os.environ.get("POLLINATIONS_COOLDOWN_SEC", "47.0") or "47.0")
@@ -123,33 +123,38 @@ def build_pollinations_prompt(script_data: dict, shot: dict, idx: int, width: in
     )
     char_anchor = clean_fragment(
         char_visuals.get(char_key) or (char_meta.get(char_key) or {}).get("visual_anchor") or "",
-        110,
+        105,
     )
-    visual_prompt = clean_fragment(shot.get("visual_prompt"), 170)
+    visual_prompt = clean_fragment(shot.get("visual_prompt"), 190)
     headline = clean_fragment(shot.get("headline"), 45)
     mood_short = clean_fragment(PRESET_MOODS.get(preset, PRESET_MOODS["panelAction"]), 65)
-    framing = "widescreen 16:9 cinematic scene" if width > height else "vertical 9:16 single full-bleed scene"
+    framing = "widescreen 16:9 wide cinematic scene" if width > height else "vertical 9:16 full-body or wide environmental scene"
 
-    # Put explicit character gender/appearance and action FIRST; avoid negative words ("no split screen")
-    # which diffusion models misinterpret and render literally.
-    subject = visual_prompt or headline.lower() or mood_short
+    # Put SCENE & ENVIRONMENT FIRST so diffusion models render rich settings instead of studio portraits.
+    # Only inject character visual details when the scene actually depicts that character.
+    vp_low = visual_prompt.lower()
+    name_tokens = [t for t in char_name.lower().split() if len(t) > 2]
+    char_in_scene = (not visual_prompt) or any(t in vp_low for t in name_tokens) or any(
+        pron in vp_low for pron in (" he ", " his ", " him ", "protagonist", "man ", "men ", "workers", "crowd")
+    )
+
     anchor_low = char_anchor.lower()
     is_male = any(tok in anchor_low for tok in ("man", "boy", "male", "guy", "king", "warrior")) or "zhang" in char_key.lower()
-    is_crowd = any(tok in anchor_low for tok in ("crowd", "neighbors", "mob", "soldiers", "army"))
-    subject_tag = (
-        f"crowd scene, {char_name}"
-        if is_crowd
-        else (f"1boy, solo young man, {char_name}" if is_male else char_name)
-    )
+    is_crowd = any(tok in anchor_low for tok in ("crowd", "neighbors", "mob", "soldiers", "army", "workers", "crew"))
+
     parts = [
-        "Korean manhwa webtoon keyframe illustration, clean cel-shaded anime art, crisp black ink linework",
-        framing,
-        subject_tag,
-        char_anchor,
-        subject,
-        mood_short,
-        "dramatic cinematic lighting, rich environmental depth",
+        f"Korean manhwa webtoon illustration, clean cel-shaded anime art, crisp black ink linework, {framing}",
+        visual_prompt or headline.lower() or mood_short,
     ]
+    if char_in_scene:
+        if is_crowd:
+            parts.append(f"crowd scene, {char_anchor or char_name}")
+        elif is_male:
+            parts.append(f"male protagonist {char_name}, {char_anchor}" if char_anchor else f"male protagonist {char_name}")
+        elif char_anchor:
+            parts.append(f"{char_name}, {char_anchor}")
+    parts.append(mood_short)
+    parts.append("rich detailed background, dramatic cinematic lighting")
     return ", ".join(p for p in parts if p)
 
 
@@ -445,23 +450,26 @@ def fetch_pollinations_shot(
 
     # gen.pollinations.ai supports modern free models (zimage, flux-2-flex, flux.1.1-pro, flux) with API key;
     # legacy image.pollinations.ai only hosts sana and ignores model=flux.
+    # Request 768x1344 (vertical) or 1280x720 (horizontal) on legacy sana for faster, reliable generation
+    # before save_as_jpeg upscales/normalizes to exact target width x height.
+    sana_w, sana_h = (1280, 720) if width > height else (768, 1344)
     attempts_plan = []
     if has_api_key:
         attempts_plan.extend([
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec, width, height),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec, width, height),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec, width, height),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec, width, height),
         ])
     attempts_plan.extend([
-        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 2, max(45, timeout_sec - 15)),
+        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 4, max(60, timeout_sec), sana_w, sana_h),
     ])
 
     last_err = None
-    for url_tpl, model, attempts, t_out in attempts_plan:
+    for url_tpl, model, attempts, t_out, req_w, req_h in attempts_plan:
         for attempt in range(1, attempts + 1):
             _wait_cooldown(rate_state, has_api_key)
-            url = url_tpl.format(encoded=encoded, w=width, h=height, m=urllib.parse.quote(model, safe=""), s=seed)
+            url = url_tpl.format(encoded=encoded, w=req_w, h=req_h, m=urllib.parse.quote(model, safe=""), s=seed)
             req = urllib.request.Request(url, headers=headers)
             cooldown = 3.0 if has_api_key else FREE_COOLDOWN_SEC
             rate_state["next_ts"] = time.monotonic() + cooldown
@@ -494,16 +502,16 @@ def fetch_pollinations_shot(
                         f"[generate_anime_shots] WARN {out_path.name} ({model}, attempt {attempt}/{attempts}): HTTP {exc.code}",
                         flush=True,
                     )
-                    if has_api_key:
-                        time.sleep(3.0 * attempt)
+                    if attempt < attempts:
+                        time.sleep(min(20.0, 5.0 * attempt))
             except (urllib.error.URLError, TimeoutError, http.client.HTTPException, RuntimeError, OSError) as exc:
                 last_err = exc
                 print(
                     f"[generate_anime_shots] WARN {out_path.name} ({model}, attempt {attempt}/{attempts}): {exc}",
                     flush=True,
                 )
-                if has_api_key:
-                    time.sleep(3.0 * attempt)
+                if attempt < attempts:
+                    time.sleep(min(20.0, 5.0 * attempt))
 
     donor = _select_recycled_shot(out_path.parent, out_path, saved_shots, recycle_index)
     if donor is not None:

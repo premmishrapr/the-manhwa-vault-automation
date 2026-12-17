@@ -607,7 +607,7 @@ VIRAL RETENTION & PSYCHOLOGY RULES (MANDATORY):
   - `weather`: atmospheric FX overlay from ["auto", "heavyBlizzard", "cyanMotes", "warmDust", "redAlertPulse", "sparksAndSnow"]
   - `sfx_word`: optional sharp anime/manhwa SFX on impact beats (e.g., "ARISE!", "FREEZE!", "SLASH!", "CRACK!", "BOOM!") or ""
   - `headline`: punchy uppercase panel headline (MAX 36 chars)
-  - `visual_prompt`: concrete 14-26 word visual scene direction for clean cel-shaded Korean manhwa / anime illustration (camera angle, character pose, facial emotion, outfit, lighting contrast, environment props; strictly NO comic panels, NO split screen, NO text)
+  - `visual_prompt`: concrete 14-26 word visual scene direction for clean cel-shaded Korean manhwa / anime illustration using wide or medium environmental framing showing the setting, props, and action (avoid generic studio headshots or close-up portraits; strictly NO comic panels, NO split screen, NO text)
   - `issue_tag`: format "{row['Series Name'].upper()} • {row['Year'] or 'MANHWA VAULT'}"
 11. `thumbnail_hook`: 3 to 4 bold uppercase words for the opening shock frame / cover (e.g., "100 MOB VS BUNKER").
 12. `youtube_title`: High-CTR curiosity title UNDER 70 chars total! Put the punchy hook in the FIRST 45 chars, then `(Part {part_num}) #shorts` at the end.
@@ -635,7 +635,7 @@ Return ONLY valid JSON matching this exact top-level schema:
       "weather": "auto",
       "sfx_word": "CRACK!",
       "headline": "...",
-      "visual_prompt": "low angle dramatic anime close-up of ...",
+      "visual_prompt": "wide low angle cinematic shot of [character] inside [detailed setting] performing [action] with dramatic lighting...",
       "issue_tag": "{row['Series Name'].upper()} • {row['Year'] or 'VAULT'}"
     }}
   ],
