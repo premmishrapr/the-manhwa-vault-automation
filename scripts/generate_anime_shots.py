@@ -500,7 +500,13 @@ def generate_episode_shots(
 
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     image_backend = os.environ.get("IMAGE_BACKEND", "auto").strip().lower()
+    require_gemini = os.environ.get("REQUIRE_GEMINI_IMAGES", "").strip().lower() == "true"
     use_gemini = bool(gemini_key) and not offline and image_backend != "pollinations"
+
+    if require_gemini and not offline and not use_gemini:
+        raise RuntimeError(
+            "REQUIRE_GEMINI_IMAGES=true but Gemini image engine is disabled or GEMINI_API_KEY is missing."
+        )
 
     gemini_client = None
     genai_types = None
@@ -516,6 +522,8 @@ def generate_episode_shots(
             gemini_image_models = [m.strip() for m in raw_models.split(",") if m.strip()] if raw_models else list(DEFAULT_GEMINI_IMAGE_MODELS)
             print(f"[generate_anime_shots] Gemini native image engine active ({gemini_image_models[0]}).", flush=True)
         except Exception as exc:
+            if require_gemini:
+                raise RuntimeError(f"REQUIRE_GEMINI_IMAGES=true but google-genai image client failed to initialize: {exc}") from exc
             print(f"[generate_anime_shots] WARN could not initialize google-genai image client ({exc}); using fallback.", flush=True)
             use_gemini = False
 
@@ -564,6 +572,10 @@ def generate_episode_shots(
                     if idx < len(shots) - 1:
                         time.sleep(1.2)
                 except Exception as exc:
+                    if os.environ.get("REQUIRE_GEMINI_IMAGES", "").strip().lower() == "true":
+                        raise RuntimeError(
+                            f"Gemini image generation failed for shot_{idx} with REQUIRE_GEMINI_IMAGES=true: {exc}"
+                        ) from exc
                     print(f"[generate_anime_shots] WARN Gemini shot_{idx} failed ({exc}); falling back to Pollinations.", flush=True)
                     if idx == 0:
                         gemini_disabled_for_run = True
