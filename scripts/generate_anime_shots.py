@@ -398,15 +398,15 @@ def _parse_retry_after(err: urllib.error.HTTPError, pre_read_body: str = "") -> 
     return FREE_COOLDOWN_SEC
 
 
-def _wait_cooldown(rate_state: dict, has_api_key: bool) -> None:
-    """Respect Pollinations free-tier cooldown before issuing the next HTTP request."""
-    if has_api_key:
+def _wait_cooldown(rate_state: dict, skip_cooldown: bool) -> None:
+    """Respect endpoint cooldown before issuing the next HTTP request."""
+    if skip_cooldown:
         return
     now = time.monotonic()
     next_ts = rate_state.get("next_ts", 0.0)
     if next_ts > now:
         wait_s = next_ts - now
-        print(f"[generate_anime_shots] Waiting {wait_s:.0f}s for Pollinations free-tier cooldown...", flush=True)
+        print(f"[generate_anime_shots] Waiting {wait_s:.0f}s for Pollinations cooldown...", flush=True)
         time.sleep(wait_s)
 
 
@@ -478,10 +478,14 @@ def fetch_pollinations_shot(
         if is_gen_endpoint and rate_state.get("skip_gen_pollinations"):
             continue
         for attempt in range(1, attempts + 1):
-            _wait_cooldown(rate_state, has_api_key)
+            skip_cd = bool(has_api_key and is_gen_endpoint)
+            _wait_cooldown(rate_state, skip_cd)
             url = url_tpl.format(encoded=encoded, w=req_w, h=req_h, m=urllib.parse.quote(model, safe=""), s=seed)
-            req = urllib.request.Request(url, headers=headers)
-            cooldown = 3.0 if has_api_key else FREE_COOLDOWN_SEC
+            req_headers = dict(headers)
+            if not is_gen_endpoint and rate_state.get("skip_sana_auth"):
+                req_headers.pop("Authorization", None)
+            req = urllib.request.Request(url, headers=req_headers)
+            cooldown = 3.0 if skip_cd else FREE_COOLDOWN_SEC
             rate_state["next_ts"] = time.monotonic() + cooldown
             try:
                 with urllib.request.urlopen(req, timeout=t_out) as resp:
@@ -515,13 +519,16 @@ def fetch_pollinations_shot(
                 if exc.code in (402, 429):
                     wait_s = _parse_retry_after(exc, err_body) + 2.0
                     rate_state["next_ts"] = time.monotonic() + wait_s
+                    if not is_gen_endpoint and has_api_key and "INSUFFICIENT_BALANCE" in err_body.upper():
+                        rate_state["skip_sana_auth"] = True
                     print(
                         f"[generate_anime_shots] Rate-limited on {out_path.name} "
                         f"({model}, attempt {attempt}/{attempts}, HTTP {exc.code}); retry in {wait_s:.0f}s",
                         flush=True,
                     )
-                    if has_api_key:
-                        time.sleep(min(wait_s, 15.0))
+                    if attempt < attempts:
+                        sleep_s = min(wait_s, 15.0) if is_gen_endpoint else wait_s
+                        time.sleep(sleep_s)
                 else:
                     print(
                         f"[generate_anime_shots] WARN {out_path.name} ({model}, attempt {attempt}/{attempts}): HTTP {exc.code}",
