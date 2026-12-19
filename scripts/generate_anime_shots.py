@@ -207,7 +207,14 @@ def detect_image_format(data: bytes) -> str | None:
     return None
 
 
-def save_as_jpeg(raw_bytes: bytes, fmt: str, out_path: Path, width: int = 1080, height: int = 1920) -> None:
+def save_as_jpeg(
+    raw_bytes: bytes,
+    fmt: str,
+    out_path: Path,
+    width: int = 1080,
+    height: int = 1920,
+    crop_bottom_ratio: float = 0.0,
+) -> None:
     """Persist image bytes normalized to exact target JPEG dimensions."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=f".{fmt}", delete=False) as tmp:
@@ -215,7 +222,8 @@ def save_as_jpeg(raw_bytes: bytes, fmt: str, out_path: Path, width: int = 1080, 
         tmp_path = Path(tmp.name)
 
     try:
-        vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+        crop_prefix = f"crop=iw:trunc(ih*{1.0 - crop_bottom_ratio:.4f}/2)*2:0:0," if crop_bottom_ratio > 0 else ""
+        vf = f"{crop_prefix}scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
         proc = subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path), "-vf", vf, "-frames:v", "1", "-q:v", "2", str(out_path)],
             stdout=subprocess.PIPE,
@@ -372,7 +380,7 @@ def generate_gemini_shot(
     raise RuntimeError(f"All Gemini image models failed for {out_path.name}: {last_err}")
 
 
-def _parse_retry_after(err: urllib.error.HTTPError) -> float:
+def _parse_retry_after(err: urllib.error.HTTPError, pre_read_body: str = "") -> float:
     """Extract wait seconds from Retry-After header or Pollinations JSON error body."""
     try:
         ra = err.headers.get("Retry-After") if err.headers else None
@@ -381,7 +389,7 @@ def _parse_retry_after(err: urllib.error.HTTPError) -> float:
     except ValueError:
         pass
     try:
-        body = err.read().decode("utf-8", "replace")
+        body = pre_read_body or err.read().decode("utf-8", "replace")
         m = re.search(r"Retry after\s+(\d+(?:\.\d+)?)\s*s", body, flags=re.IGNORECASE)
         if m:
             return max(2.0, min(90.0, float(m.group(1))))
@@ -454,19 +462,21 @@ def fetch_pollinations_shot(
     # before save_as_jpeg upscales/normalizes to exact target width x height.
     sana_w, sana_h = (1280, 720) if width > height else (768, 1344)
     attempts_plan = []
-    if has_api_key:
+    if has_api_key and not rate_state.get("skip_gen_pollinations"):
         attempts_plan.extend([
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec, width, height),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec, width, height),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec, width, height),
-            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec, width, height),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec, width, height, True),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec, width, height, True),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec, width, height, True),
+            ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec, width, height, True),
         ])
     attempts_plan.extend([
-        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 4, max(60, timeout_sec), sana_w, sana_h),
+        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 4, max(60, timeout_sec), sana_w, sana_h, False),
     ])
 
     last_err = None
-    for url_tpl, model, attempts, t_out, req_w, req_h in attempts_plan:
+    for url_tpl, model, attempts, t_out, req_w, req_h, is_gen_endpoint in attempts_plan:
+        if is_gen_endpoint and rate_state.get("skip_gen_pollinations"):
+            continue
         for attempt in range(1, attempts + 1):
             _wait_cooldown(rate_state, has_api_key)
             url = url_tpl.format(encoded=encoded, w=req_w, h=req_h, m=urllib.parse.quote(model, safe=""), s=seed)
@@ -482,13 +492,28 @@ def fetch_pollinations_shot(
                 fmt = detect_image_format(data)
                 if not fmt:
                     raise RuntimeError(f"Non-image payload ({len(data)} bytes)")
-                save_as_jpeg(data, fmt, out_path, width=width, height=height)
+                # Legacy sana endpoint sometimes stamps a tiny pollinations.ai logo at bottom-right.
+                crop_bottom = 0.06 if not is_gen_endpoint else 0.0
+                save_as_jpeg(data, fmt, out_path, width=width, height=height, crop_bottom_ratio=crop_bottom)
                 rate_state["next_ts"] = time.monotonic() + cooldown
                 return f"pollinations:{model}"
             except urllib.error.HTTPError as exc:
                 last_err = exc
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+                if exc.code == 402 and is_gen_endpoint and "INSUFFICIENT_BALANCE" in err_body.upper():
+                    print(
+                        f"[generate_anime_shots] gen.pollinations.ai balance is empty (402); "
+                        f"skipping paid/pollen endpoint and using legacy sana fallback.",
+                        flush=True,
+                    )
+                    rate_state["skip_gen_pollinations"] = True
+                    break
                 if exc.code in (402, 429):
-                    wait_s = _parse_retry_after(exc) + 2.0
+                    wait_s = _parse_retry_after(exc, err_body) + 2.0
                     rate_state["next_ts"] = time.monotonic() + wait_s
                     print(
                         f"[generate_anime_shots] Rate-limited on {out_path.name} "
