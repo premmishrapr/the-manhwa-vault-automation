@@ -1,6 +1,7 @@
 """Generate character-consistent 9:16 / 16:9 anime & manhwa illustrations via Gemini Native Image Gen (with Pollinations fallback)."""
 
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -432,6 +433,67 @@ def _select_recycled_shot(
     return candidates[recycle_index % len(candidates)]
 
 
+def fetch_cloudflare_shot(
+    prompt: str,
+    seed: int,
+    out_path: Path,
+    account_id: str,
+    api_token: str,
+    width: int = 1080,
+    height: int = 1920,
+    timeout_sec: int = 75,
+) -> str:
+    """Generate an image via Cloudflare Workers AI (10,000 free neurons/day, auto-resets daily)."""
+    cf_w, cf_h = (1344, 768) if width > height else (768, 1344)
+    models = [
+        ("@cf/leonardo/lucid-origin", {"prompt": prompt, "width": cf_w, "height": cf_h, "seed": seed % 2_147_483_647}),
+        ("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt, "steps": 6, "seed": seed % 2_147_483_647}),
+    ]
+    headers = {
+        "Authorization": f"Bearer {api_token}",
+        "Content-Type": "application/json",
+        "User-Agent": "TheManhwaVault/2.0",
+    }
+    last_err = None
+    for model_id, payload in models:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model_id}"
+        body_bytes = json.dumps(payload).encode("utf-8")
+        for attempt in range(1, 3):
+            try:
+                req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                    raw = resp.read()
+                img_bytes = None
+                fmt = detect_image_format(raw)
+                if fmt:
+                    img_bytes = raw
+                else:
+                    parsed = json.loads(raw.decode("utf-8", "replace"))
+                    b64 = ((parsed.get("result") or {}).get("image")) if isinstance(parsed, dict) else None
+                    if not b64:
+                        raise RuntimeError(f"Unexpected Cloudflare response: {str(parsed)[:200]}")
+                    img_bytes = base64.b64decode(b64)
+                    fmt = detect_image_format(img_bytes) or "png"
+                save_as_jpeg(img_bytes, fmt, out_path, width=width, height=height)
+                return f"cloudflare:{model_id.split('/')[-1]}"
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                err_txt = ""
+                try:
+                    err_txt = exc.read().decode("utf-8", "replace")[:250]
+                except Exception:
+                    pass
+                print(f"[generate_anime_shots] WARN Cloudflare {model_id} ({out_path.name}, attempt {attempt}): HTTP {exc.code} {err_txt}", flush=True)
+                if exc.code in (401, 403, 404):
+                    break
+                time.sleep(3.0 * attempt)
+            except Exception as exc:
+                last_err = exc
+                print(f"[generate_anime_shots] WARN Cloudflare {model_id} ({out_path.name}, attempt {attempt}): {exc}", flush=True)
+                time.sleep(3.0 * attempt)
+    raise RuntimeError(f"All Cloudflare Workers AI attempts failed for {out_path.name}: {last_err}")
+
+
 def fetch_pollinations_shot(
     prompt: str,
     seed: int,
@@ -443,6 +505,8 @@ def fetch_pollinations_shot(
     height: int = 1920,
     saved_shots: list[Path] | None = None,
     recycle_index: int = 0,
+    allow_gen: bool = True,
+    allow_legacy: bool = True,
 ) -> str:
     """Download an anime frame from Pollinations (gen.pollinations.ai when key present, legacy fallback)."""
     encoded = urllib.parse.quote(prompt, safe="")
@@ -462,16 +526,17 @@ def fetch_pollinations_shot(
     # before save_as_jpeg upscales/normalizes to exact target width x height.
     sana_w, sana_h = (1280, 720) if width > height else (768, 1344)
     attempts_plan = []
-    if has_api_key and not rate_state.get("skip_gen_pollinations"):
+    if allow_gen and has_api_key and not rate_state.get("skip_gen_pollinations"):
         attempts_plan.extend([
             ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "zimage", 2, timeout_sec, width, height, True),
             ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux-2-flex", 2, timeout_sec, width, height, True),
             ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "black-forest-labs/flux.1.1-pro", 2, timeout_sec, width, height, True),
             ("https://gen.pollinations.ai/image/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "flux", 2, timeout_sec, width, height, True),
         ])
-    attempts_plan.extend([
-        ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 4, max(60, timeout_sec), sana_w, sana_h, False),
-    ])
+    if allow_legacy:
+        attempts_plan.extend([
+            ("https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&model={m}&nologo=true&seed={s}", "sana", 4, max(60, timeout_sec), sana_w, sana_h, False),
+        ])
 
     last_err = None
     for url_tpl, model, attempts, t_out, req_w, req_h, is_gen_endpoint in attempts_plan:
@@ -673,38 +738,83 @@ def generate_episode_shots(
 
             if model_used is None:
                 pollinations_prompt = build_pollinations_prompt(script_data, shot, idx, width=width, height=height)
-                try:
-                    model_used = fetch_pollinations_shot(
-                        pollinations_prompt,
-                        seed,
-                        out_path,
-                        rate_state,
-                        width=width,
-                        height=height,
-                        saved_shots=saved_shots,
-                        recycle_index=recycle_index,
-                    )
-                    if model_used.startswith("recycled:"):
-                        recycle_index += 1
-                    else:
-                        saved_shots.append(out_path)
-                except Exception as exc:
-                    donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
-                    if donor is not None:
-                        recycle_index += 1
-                        shutil.copyfile(donor, out_path)
-                        model_used = f"recycled:{donor.name}"
-                        print(
-                            f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
-                            flush=True,
+                cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+                cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+                has_pollinations_key = bool(os.environ.get("POLLINATIONS_API_KEY", "").strip())
+
+                # 1) Try gen.pollinations.ai (zimage / flux-2-flex / flux.1.1-pro) while Pollen balance > 0
+                if has_pollinations_key and not rate_state.get("skip_gen_pollinations"):
+                    try:
+                        model_used = fetch_pollinations_shot(
+                            pollinations_prompt,
+                            seed,
+                            out_path,
+                            rate_state,
+                            width=width,
+                            height=height,
+                            saved_shots=None,
+                            recycle_index=recycle_index,
+                            allow_gen=True,
+                            allow_legacy=False,
                         )
-                    elif allow_fallback:
-                        print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
-                        accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
-                        render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
-                        model_used = "procedural-fallback"
-                    else:
-                        raise
+                        saved_shots.append(out_path)
+                    except Exception as exc:
+                        print(f"[generate_anime_shots] WARN gen.pollinations.ai shot_{idx} skipped ({exc}).", flush=True)
+
+                # 2) Permanent daily-free Cloudflare Workers AI (10,000 neurons/day auto-resetting at 00:00 UTC)
+                if model_used is None and cf_account and cf_token and not rate_state.get("skip_cloudflare"):
+                    try:
+                        model_used = fetch_cloudflare_shot(
+                            pollinations_prompt,
+                            seed,
+                            out_path,
+                            account_id=cf_account,
+                            api_token=cf_token,
+                            width=width,
+                            height=height,
+                        )
+                        saved_shots.append(out_path)
+                    except Exception as exc:
+                        print(f"[generate_anime_shots] WARN Cloudflare shot_{idx} failed ({exc}); falling back to legacy Pollinations.", flush=True)
+                        if idx == 0 and any(tok in str(exc) for tok in ("401", "403")):
+                            rate_state["skip_cloudflare"] = True
+
+                # 3) Legacy Pollinations sana fallback
+                if model_used is None:
+                    try:
+                        model_used = fetch_pollinations_shot(
+                            pollinations_prompt,
+                            seed,
+                            out_path,
+                            rate_state,
+                            width=width,
+                            height=height,
+                            saved_shots=saved_shots,
+                            recycle_index=recycle_index,
+                            allow_gen=False,
+                            allow_legacy=True,
+                        )
+                        if model_used.startswith("recycled:"):
+                            recycle_index += 1
+                        else:
+                            saved_shots.append(out_path)
+                    except Exception as exc:
+                        donor = _select_recycled_shot(shots_dir, out_path, saved_shots, recycle_index)
+                        if donor is not None:
+                            recycle_index += 1
+                            shutil.copyfile(donor, out_path)
+                            model_used = f"recycled:{donor.name}"
+                            print(
+                                f"[generate_anime_shots] WARN Reusing saved shot {donor.name} -> {out_path.name} after error: {exc}",
+                                flush=True,
+                            )
+                        elif allow_fallback:
+                            print(f"[generate_anime_shots] WARN using procedural anime fallback for shot_{idx}.jpg: {exc}", flush=True)
+                            accent = (char_meta.get(char_key) or {}).get("accent_color") or "#38BDF8"
+                            render_fallback_anime_card_jpeg(out_path, idx, shot.get("headline") or series_name, accent, width=width, height=height)
+                            model_used = "procedural-fallback"
+                        else:
+                            raise
 
         abs_path = str(out_path.resolve())
         print(
