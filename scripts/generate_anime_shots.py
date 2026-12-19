@@ -439,6 +439,7 @@ def fetch_cloudflare_shot(
     out_path: Path,
     account_id: str,
     api_token: str,
+    email: str = "",
     width: int = 1080,
     height: int = 1920,
     timeout_sec: int = 75,
@@ -447,13 +448,17 @@ def fetch_cloudflare_shot(
     cf_w, cf_h = (1344, 768) if width > height else (768, 1344)
     models = [
         ("@cf/leonardo/lucid-origin", {"prompt": prompt, "width": cf_w, "height": cf_h, "seed": seed % 2_147_483_647}),
-        ("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt, "steps": 6, "seed": seed % 2_147_483_647}),
+        ("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt, "steps": 6}),
     ]
     headers = {
-        "Authorization": f"Bearer {api_token}",
         "Content-Type": "application/json",
         "User-Agent": "TheManhwaVault/2.0",
     }
+    if email:
+        headers["X-Auth-Email"] = email
+        headers["X-Auth-Key"] = api_token
+    else:
+        headers["Authorization"] = f"Bearer {api_token}"
     last_err = None
     for model_id, payload in models:
         url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model_id}"
@@ -740,6 +745,7 @@ def generate_episode_shots(
                 pollinations_prompt = build_pollinations_prompt(script_data, shot, idx, width=width, height=height)
                 cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
                 cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+                cf_email = os.environ.get("CLOUDFLARE_EMAIL", "").strip()
                 has_pollinations_key = bool(os.environ.get("POLLINATIONS_API_KEY", "").strip())
 
                 # 1) Try gen.pollinations.ai (zimage / flux-2-flex / flux.1.1-pro) while Pollen balance > 0
@@ -770,6 +776,7 @@ def generate_episode_shots(
                             out_path,
                             account_id=cf_account,
                             api_token=cf_token,
+                            email=cf_email,
                             width=width,
                             height=height,
                         )
