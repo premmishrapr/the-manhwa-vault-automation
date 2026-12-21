@@ -489,6 +489,8 @@ def fetch_cloudflare_shot(
                 except Exception:
                     pass
                 print(f"[generate_anime_shots] WARN Cloudflare {model_id} ({out_path.name}, attempt {attempt}): HTTP {exc.code} {err_txt}", flush=True)
+                if exc.code == 429 and ("4006" in err_txt or "NEURON" in err_txt.upper() or "DAILY FREE" in err_txt.upper()):
+                    raise RuntimeError(f"Cloudflare daily neuron quota exhausted (429/4006): {err_txt}") from exc
                 if exc.code in (401, 403, 404):
                     break
                 time.sleep(3.0 * attempt)
@@ -782,8 +784,10 @@ def generate_episode_shots(
                         )
                         saved_shots.append(out_path)
                     except Exception as exc:
-                        print(f"[generate_anime_shots] WARN Cloudflare shot_{idx} failed ({exc}); falling back to legacy Pollinations.", flush=True)
-                        if idx == 0 and any(tok in str(exc) for tok in ("401", "403")):
+                        err_str = str(exc)
+                        print(f"[generate_anime_shots] WARN Cloudflare shot_{idx} failed ({err_str}); falling back to legacy Pollinations.", flush=True)
+                        if any(tok in err_str.upper() for tok in ("4006", "NEURON", "DAILY FREE", "401", "403")):
+                            print("[generate_anime_shots] Disabling Cloudflare Workers AI for remaining shots in this run.", flush=True)
                             rate_state["skip_cloudflare"] = True
 
                 # 3) Legacy Pollinations sana fallback
